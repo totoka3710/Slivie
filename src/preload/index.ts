@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import {
   DetachablePaneId,
   IPC_CHANNELS,
+  PresentationWindowStatus,
   SlivieBridgeAPI,
 } from '@shared/ipc/channels';
 
@@ -68,6 +69,48 @@ const slivieApi: SlivieBridgeAPI = {
     ipcRenderer.on(IPC_CHANNELS.WINDOW_DETACHED_CHANGED, handler);
     return () => {
       ipcRenderer.removeListener(IPC_CHANNELS.WINDOW_DETACHED_CHANGED, handler);
+    };
+  },
+
+  getDisplays: () => ipcRenderer.invoke(IPC_CHANNELS.DISPLAY_GET_ALL),
+
+  startPresentation: (options) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PRESENTATION_START, options),
+
+  stopPresentation: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.PRESENTATION_STOP),
+
+  getPresentationStatus: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.PRESENTATION_GET_STATUS),
+
+  swapPresentationDisplays: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.PRESENTATION_SWAP_DISPLAYS),
+
+  setPresentationDisplays: (params) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PRESENTATION_SET_DISPLAYS, params),
+
+  togglePresenterWindow: (open) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PRESENTATION_TOGGLE_PRESENTER, open),
+
+  setAudienceFullscreen: (fullscreen) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PRESENTATION_SET_AUDIENCE_FULLSCREEN, fullscreen),
+
+  focusPresentationWindow: (target) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PRESENTATION_FOCUS_WINDOW, target),
+
+  onPresentationStatusChanged: (callback) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      status: PresentationWindowStatus,
+    ) => {
+      callback(status);
+    };
+    ipcRenderer.on(IPC_CHANNELS.PRESENTATION_STATUS_CHANGED, handler);
+    return () => {
+      ipcRenderer.removeListener(
+        IPC_CHANNELS.PRESENTATION_STATUS_CHANGED,
+        handler,
+      );
     };
   },
 };

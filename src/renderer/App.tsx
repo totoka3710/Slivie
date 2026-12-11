@@ -12,10 +12,14 @@ import { FreeViewViewport } from './components/viewport/FreeViewViewport';
 import { InspectorPane } from './components/inspector/InspectorPane';
 import { TimelinePane } from './components/timeline/TimelinePane';
 import { WorkspaceDialogs } from './components/dialogs/WorkspaceDialogs';
+import { AudienceView } from './components/presentation/AudienceView';
+import { PresenterView } from './components/presentation/PresenterView';
 import { useProjectStore } from './store/projectStore';
 import { useUIStore } from './store/uiStore';
+import { usePresentationStore } from './store/presentationStore';
 import {
   initMultiWindowSync,
+  launchPresentationFromWorkspace,
   triggerCrossWindowRedo,
   triggerCrossWindowUndo,
 } from './store/windowSync';
@@ -29,11 +33,16 @@ export const App: React.FC = () => {
     const pane = sp.get('pane') as DetachablePaneId | null;
     return {
       isFloating: mode === 'floating' && Boolean(pane),
+      isAudience: mode === 'audience',
+      isPresenter: mode === 'presenter',
       pane,
     };
   }, []);
 
-  const isMainWindow = !windowParams.isFloating;
+  const isMainWindow =
+    !windowParams.isFloating &&
+    !windowParams.isAudience &&
+    !windowParams.isPresenter;
   useMasterPlaybackLoop(isMainWindow);
 
   const project = useProjectStore((s) => s.project);
@@ -66,6 +75,7 @@ export const App: React.FC = () => {
     const cleanupSync = initMultiWindowSync(isMainWindow);
 
     let cleanupIpc: (() => void) | undefined;
+    let cleanupPresIpc: (() => void) | undefined;
     if (window.slivieApi) {
       void window.slivieApi.getDetachedPanes().then((panes) => {
         useUIStore.getState().setDetachedPanes(panes);
@@ -73,6 +83,19 @@ export const App: React.FC = () => {
       cleanupIpc = window.slivieApi.onDetachedPanesChanged((panes) => {
         useUIStore.getState().setDetachedPanes(panes);
       });
+
+      void window.slivieApi.getPresentationStatus().then((status) => {
+        usePresentationStore.getState().setWindowStatus(status);
+      });
+      cleanupPresIpc = window.slivieApi.onPresentationStatusChanged((status) => {
+        const presStore = usePresentationStore.getState();
+        presStore.setWindowStatus(status);
+        if (isMainWindow && !status.active && presStore.active) {
+          presStore.endSession();
+          useUIStore.getState().setStatusMessage('Presentation Ended');
+        }
+      });
+
       if (isMainWindow) {
         void window.slivieApi.loadUserPresets().then((presets) => {
           useProjectStore.getState().setUserPresets(presets);
@@ -86,11 +109,16 @@ export const App: React.FC = () => {
     return () => {
       cleanupSync();
       cleanupIpc?.();
+      cleanupPresIpc?.();
     };
   }, [isMainWindow]);
 
-  // Global keyboard shortcuts (SPEC.md §2.2)
+  // Global keyboard shortcuts (SPEC.md §2.2 & §7.1 F5 launch; disabled inside Presentation subwindows which handle §7.2 directly)
   useEffect(() => {
+    if (windowParams.isAudience || windowParams.isPresenter) {
+      return () => undefined;
+    }
+
     const onKeyDown = (e: KeyboardEvent): void => {
       const target = e.target as HTMLElement | null;
       const isTextFocused =
@@ -99,6 +127,14 @@ export const App: React.FC = () => {
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
           target.isContentEditable);
+
+      if (e.key === 'F5' && !isTextFocused && isMainWindow) {
+        e.preventDefault();
+        void launchPresentationFromWorkspace({
+          startFrom: e.shiftKey ? 'current' : 'beginning',
+        });
+        return;
+      }
 
       if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         const key = e.key.toLowerCase();
@@ -195,7 +231,17 @@ export const App: React.FC = () => {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isMainWindow]);
+  }, [isMainWindow, windowParams.isAudience, windowParams.isPresenter]);
+
+  // Render dedicated Presentation Output Window (?windowMode=audience)
+  if (windowParams.isAudience) {
+    return <AudienceView />;
+  }
+
+  // Render dedicated Presenter Tool Window (?windowMode=presenter)
+  if (windowParams.isPresenter) {
+    return <PresenterView />;
+  }
 
   // Render dedicated Floating Tear-Off Window when launched with ?windowMode=floating
   if (windowParams.isFloating && windowParams.pane) {

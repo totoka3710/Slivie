@@ -13,6 +13,7 @@ import {
   ProjectSourceFormat,
   RelinkResult,
   SaveProjectResult,
+  StartPresentationOptions,
   UserExtraPresetsData,
 } from '@shared/ipc/channels';
 import { MaterialPreset, SlivieProject } from '@shared/schema/project';
@@ -672,6 +673,60 @@ function registerIpcHandlers(wm: WindowManager): void {
   ipcMain.handle(IPC_CHANNELS.WINDOW_GET_DETACHED, async () => {
     return wm.getDetachedPanes();
   });
+
+  ipcMain.handle(IPC_CHANNELS.DISPLAY_GET_ALL, async () => {
+    return wm.getDisplays();
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.PRESENTATION_START,
+    async (_event, options?: StartPresentationOptions) => {
+      return wm.startPresentation(options);
+    },
+  );
+
+  ipcMain.handle(IPC_CHANNELS.PRESENTATION_STOP, async () => {
+    return wm.stopPresentation();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PRESENTATION_GET_STATUS, async () => {
+    return wm.getPresentationStatus();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PRESENTATION_SWAP_DISPLAYS, async () => {
+    return wm.swapPresentationDisplays();
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.PRESENTATION_SET_DISPLAYS,
+    async (
+      _event,
+      params: { audienceDisplayId?: number; presenterDisplayId?: number },
+    ) => {
+      return wm.setPresentationDisplays(params);
+    },
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.PRESENTATION_TOGGLE_PRESENTER,
+    async (_event, open?: boolean) => {
+      return wm.togglePresenterWindow(open);
+    },
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.PRESENTATION_SET_AUDIENCE_FULLSCREEN,
+    async (_event, fullscreen: boolean) => {
+      return wm.setAudienceFullscreen(fullscreen);
+    },
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.PRESENTATION_FOCUS_WINDOW,
+    async (_event, target: 'audience' | 'presenter' | 'main') => {
+      return wm.focusPresentationWindow(target);
+    },
+  );
 }
 
 app.whenReady().then(() => {
@@ -704,6 +759,7 @@ app.whenReady().then(() => {
   const preloadPath = path.join(__dirname, '../preload/index.js');
   windowManager = new WindowManager(preloadPath);
   registerIpcHandlers(windowManager);
+  windowManager.attachDisplayListeners();
   windowManager.createMainWindow();
 
   app.on('activate', () => {

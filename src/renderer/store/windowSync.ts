@@ -7,8 +7,14 @@ import {
   ViewportMode,
 } from './uiStore';
 import {
+  PresentationCommand,
+  SyncedPresentationPayload,
+  usePresentationStore,
+} from './presentationStore';
+import {
   AssetAvailabilityInfo,
   ProjectSourceFormat,
+  StartPresentationOptions,
 } from '@shared/ipc/channels';
 import { FreeViewCameraState } from '@shared/math/math3d';
 import { MaterialPreset, SlivieProject } from '@shared/schema/project';
@@ -60,6 +66,16 @@ type SyncMessage =
       effectBypass: boolean;
     }
   | {
+      type: 'PRESENTATION_SYNC';
+      senderId: string;
+      payload: SyncedPresentationPayload;
+    }
+  | {
+      type: 'PRESENTATION_COMMAND';
+      senderId: string;
+      command: PresentationCommand;
+    }
+  | {
       type: 'COMMAND_UNDO';
       senderId: string;
     }
@@ -71,6 +87,7 @@ type SyncMessage =
 const CHANNEL_NAME = 'slivie-multiwindow-sync-v1';
 
 let initialized = false;
+let currentWindowIsMain = true;
 const instanceId = `win_${Math.random().toString(36).slice(2, 10)}_${Date.now()}`;
 let activeChannel: BroadcastChannel | null = null;
 
@@ -92,11 +109,100 @@ export function triggerCrossWindowRedo(isMainWindow: boolean): void {
   }
 }
 
+/**
+ * Dispatches a Presentation Mode command from any window (Main, Audience, or Presenter).
+ * Main executes it directly (broadcasting authoritative PRESENTATION_SYNC);
+ * sub-windows route it to Main via BroadcastChannel (with optimistic local laser tracking).
+ */
+export function dispatchPresentationCommand(command: PresentationCommand): void {
+  if (currentWindowIsMain) {
+    usePresentationStore
+      .getState()
+      .applyCommand(useProjectStore.getState().project, command);
+    return;
+  }
+
+  if (command.kind === 'moveLaser') {
+    usePresentationStore.getState().setLocalLaserOptimistic({
+      visible: command.visible,
+      x: command.x,
+      y: command.y,
+    });
+  }
+
+  if (activeChannel) {
+    const msg: SyncMessage = {
+      type: 'PRESENTATION_COMMAND',
+      senderId: instanceId,
+      command,
+    };
+    activeChannel.postMessage(msg);
+  }
+}
+
+/**
+ * Starts Presentation Mode from the Workspace: pauses editor playback, initializes
+ * the presentation session state machine, and opens Audience / Presenter windows via IPC.
+ */
+export async function launchPresentationFromWorkspace(
+  options: StartPresentationOptions = {},
+): Promise<void> {
+  const project = useProjectStore.getState().project;
+  const uiState = useUIStore.getState();
+  const presState = usePresentationStore.getState();
+
+  const startTime =
+    options.startFrom === 'current' ? uiState.currentTime : 0;
+
+  // Pause editor timeline so presentation has exclusive audio & playback control
+  if (uiState.isPlaying) {
+    uiState.setIsPlaying(false);
+  }
+
+  presState.startSession(project, startTime);
+
+  if (window.slivieApi) {
+    const status = await window.slivieApi.startPresentation({
+      ...options,
+      layoutMode: options.layoutMode ?? presState.preferredLayoutMode,
+      audienceDisplayId:
+        options.audienceDisplayId ??
+        presState.preferredAudienceDisplayId ??
+        undefined,
+      presenterDisplayId:
+        options.presenterDisplayId ??
+        presState.preferredPresenterDisplayId ??
+        undefined,
+    });
+    usePresentationStore.getState().setWindowStatus(status);
+    uiState.setStatusMessage(
+      status.presenterOpen
+        ? 'Presentation Live (Audience Output + Presenter Tool)'
+        : 'Presentation Live (Fullscreen Output — Press P for Presenter Tool, Esc to Exit)',
+    );
+  }
+}
+
+/**
+ * Ends Presentation Mode cleanly from any window (Main, Audience, or Presenter).
+ */
+export async function endPresentationSession(): Promise<void> {
+  if (window.slivieApi) {
+    const status = await window.slivieApi.stopPresentation();
+    usePresentationStore.getState().setWindowStatus(status);
+  }
+  usePresentationStore.getState().endSession();
+  if (currentWindowIsMain) {
+    useUIStore.getState().setStatusMessage('Presentation Ended');
+  }
+}
+
 export function initMultiWindowSync(isMainWindow: boolean): () => void {
   if (initialized || typeof BroadcastChannel === 'undefined') {
     return () => undefined;
   }
   initialized = true;
+  currentWindowIsMain = isMainWindow;
 
   const channel = new BroadcastChannel(CHANNEL_NAME);
   activeChannel = channel;
@@ -149,6 +255,22 @@ export function initMultiWindowSync(isMainWindow: boolean): () => void {
     channel.postMessage(msg);
   };
 
+  const broadcastPresentation = (): void => {
+    const pres = usePresentationStore.getState();
+    const msg: SyncMessage = {
+      type: 'PRESENTATION_SYNC',
+      senderId: instanceId,
+      payload: {
+        active: pres.active,
+        playback: pres.playback,
+        blackout: pres.blackout,
+        laser: pres.laser,
+        timer: pres.timer,
+      },
+    };
+    channel.postMessage(msg);
+  };
+
   channel.onmessage = (ev: MessageEvent<SyncMessage>) => {
     const msg = ev.data;
     if (!msg || msg.senderId === instanceId) return;
@@ -156,6 +278,7 @@ export function initMultiWindowSync(isMainWindow: boolean): () => void {
     if (msg.type === 'REQUEST_FULL_STATE' && isMainWindow) {
       broadcastProject();
       broadcastUI();
+      broadcastPresentation();
       return;
     }
 
@@ -166,6 +289,23 @@ export function initMultiWindowSync(isMainWindow: boolean): () => void {
 
     if (msg.type === 'COMMAND_REDO' && isMainWindow) {
       useProjectStore.getState().redo();
+      return;
+    }
+
+    if (msg.type === 'PRESENTATION_COMMAND' && isMainWindow) {
+      usePresentationStore
+        .getState()
+        .applyCommand(useProjectStore.getState().project, msg.command);
+      return;
+    }
+
+    if (msg.type === 'PRESENTATION_SYNC' && !isMainWindow) {
+      applyingRemote = true;
+      try {
+        usePresentationStore.getState().applySyncedPresentation(msg.payload);
+      } finally {
+        applyingRemote = false;
+      }
       return;
     }
 
@@ -243,6 +383,19 @@ export function initMultiWindowSync(isMainWindow: boolean): () => void {
     }
   });
 
+  const unsubPresentation = usePresentationStore.subscribe((state, prev) => {
+    if (applyingRemote || !isMainWindow) return;
+    if (
+      state.active !== prev.active ||
+      state.playback !== prev.playback ||
+      state.blackout !== prev.blackout ||
+      state.laser !== prev.laser ||
+      state.timer !== prev.timer
+    ) {
+      broadcastPresentation();
+    }
+  });
+
   if (!isMainWindow) {
     channel.postMessage({
       type: 'REQUEST_FULL_STATE',
@@ -253,6 +406,7 @@ export function initMultiWindowSync(isMainWindow: boolean): () => void {
   return () => {
     unsubProject();
     unsubUI();
+    unsubPresentation();
     channel.close();
     activeChannel = null;
     initialized = false;

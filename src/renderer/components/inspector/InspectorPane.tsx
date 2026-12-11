@@ -1624,7 +1624,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                       }
                       data-testid="select-audio-ff-policy"
                     >
-                      <option value="inherit">Default (ON)</option>
+                      <option value="inherit">Inherit (Track / AP / Default ON)</option>
                       <option value="on">Always ON</option>
                       <option value="off">Muted</option>
                     </select>
@@ -1647,11 +1647,89 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                       }
                       data-testid="select-audio-rev-policy"
                     >
-                      <option value="inherit">Default (Muted)</option>
-                      <option value="on">Play Audio</option>
+                      <option value="inherit">Inherit (Track / AP / Default Muted)</option>
+                      <option value="on">Play Reversed Audio</option>
                       <option value="off">Muted</option>
                     </select>
                   </div>
+
+                  {(() => {
+                    const clipTrack = project.tracks.find(
+                      (t) => t.id === selectedClip.trackId,
+                    );
+                    if (!clipTrack) return null;
+                    return (
+                      <div
+                        style={{
+                          borderTop: '1px solid var(--border-subtle)',
+                          paddingTop: 6,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 6,
+                        }}
+                      >
+                        <div
+                          style={{
+                            fontSize: 10.5,
+                            color: 'var(--text-secondary)',
+                            fontWeight: 600,
+                          }}
+                        >
+                          Track Audio Speed Policy ({clipTrack.name})
+                        </div>
+                        <div className="slv-row">
+                          <span>Track FF Audio</span>
+                          <select
+                            className="slv-select"
+                            value={clipTrack.audioPolicy?.fastForwardAudio ?? 'inherit'}
+                            onChange={(e) =>
+                              useProjectStore
+                                .getState()
+                                .updateTrack(clipTrack.id, {
+                                  audioPolicy: {
+                                    ...clipTrack.audioPolicy,
+                                    fastForwardAudio: e.target.value as
+                                      | 'inherit'
+                                      | 'on'
+                                      | 'off',
+                                  },
+                                })
+                            }
+                            data-testid="select-track-ff-policy"
+                          >
+                            <option value="inherit">Inherit AP / Default</option>
+                            <option value="on">Force ON</option>
+                            <option value="off">Force Muted</option>
+                          </select>
+                        </div>
+                        <div className="slv-row">
+                          <span>Track Reverse Audio</span>
+                          <select
+                            className="slv-select"
+                            value={clipTrack.audioPolicy?.reverseAudio ?? 'inherit'}
+                            onChange={(e) =>
+                              useProjectStore
+                                .getState()
+                                .updateTrack(clipTrack.id, {
+                                  audioPolicy: {
+                                    ...clipTrack.audioPolicy,
+                                    reverseAudio: e.target.value as
+                                      | 'inherit'
+                                      | 'on'
+                                      | 'off',
+                                  },
+                                })
+                            }
+                            data-testid="select-track-rev-policy"
+                          >
+                            <option value="inherit">Inherit AP / Default</option>
+                            <option value="on">Force ON</option>
+                            <option value="off">Force Muted</option>
+                          </select>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   <button
                     className="slv-btn slv-btn-danger"

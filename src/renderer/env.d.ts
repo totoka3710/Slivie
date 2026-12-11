@@ -1,4 +1,4 @@
-import { SlivieBridgeAPI } from '@shared/ipc/channels';
+import { PresentationWindowStatus, SlivieBridgeAPI } from '@shared/ipc/channels';
 import { SceneObject } from '@shared/schema/project';
 import { WebAudioDiagnostics } from '@renderer/engine/audio/WebAudioEngine';
 import { EvaluatedCameraState } from '@renderer/engine/evaluator/TimelineEvaluator';
@@ -6,6 +6,14 @@ import {
   CompositorDrawStats,
   CompositorMediaDiagnostics,
 } from '@renderer/engine/webgl/Compositor';
+import {
+  NextApPreviewTarget,
+  PresentationPlaybackState,
+} from '@renderer/engine/presentation/PresentationStateMachine';
+import {
+  LaserPointerState,
+  PresentationTimerState,
+} from '@renderer/store/presentationStore';
 import { FreeViewCameraState } from '@shared/math/math3d';
 
 declare global {
@@ -32,6 +40,25 @@ declare global {
         ) => [number, number, number, number];
         stats: CompositorDrawStats;
       } | null;
+      readNextApPixels?: () => {
+        width: number;
+        height: number;
+        centerRgba: [number, number, number, number];
+        readPixelAtCanvasCoord: (
+          canvasX: number,
+          canvasY: number,
+        ) => [number, number, number, number];
+        target: NextApPreviewTarget;
+      } | null;
+      getPresentationDiagnostics?: () => {
+        active: boolean;
+        playback: PresentationPlaybackState;
+        blackout: boolean;
+        laser: LaserPointerState;
+        timer: PresentationTimerState;
+        nextTarget: NextApPreviewTarget;
+        windowStatus: PresentationWindowStatus;
+      };
       getEvaluatedScene?: () => {
         timelineTime: number;
         activeObjectIds: string[];

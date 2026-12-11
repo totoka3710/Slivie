@@ -89,6 +89,36 @@ export interface UserExtraPresetsData {
   animationPresets: AnimationClipPreset[];
 }
 
+export interface DisplayInfo {
+  id: number;
+  label: string;
+  bounds: { x: number; y: number; width: number; height: number };
+  workArea: { x: number; y: number; width: number; height: number };
+  scaleFactor: number;
+  isPrimary: boolean;
+}
+
+export type PresentationLayoutMode = 'auto' | 'dual-preview' | 'audience-only';
+
+export interface StartPresentationOptions {
+  startFrom?: 'beginning' | 'current';
+  layoutMode?: PresentationLayoutMode;
+  audienceDisplayId?: number;
+  presenterDisplayId?: number;
+  audienceFullscreen?: boolean;
+}
+
+export interface PresentationWindowStatus {
+  active: boolean;
+  audienceOpen: boolean;
+  presenterOpen: boolean;
+  audienceFullscreen: boolean;
+  audienceDisplayId: number | null;
+  presenterDisplayId: number | null;
+  layoutMode: PresentationLayoutMode;
+  displays: DisplayInfo[];
+}
+
 export interface SlivieBridgeAPI {
   // Project File I/O
   openProjectDialog: (explicitPath?: string) => Promise<OpenProjectResult>;
@@ -152,6 +182,23 @@ export interface SlivieBridgeAPI {
   dockPane: (paneId: DetachablePaneId) => Promise<boolean>;
   getDetachedPanes: () => Promise<DetachablePaneId[]>;
   onDetachedPanesChanged: (callback: (panes: DetachablePaneId[]) => void) => () => void;
+
+  // Phase 5: Presentation Mode & Multi-Monitor Display Control (SPEC.md §7.1)
+  getDisplays: () => Promise<DisplayInfo[]>;
+  startPresentation: (options?: StartPresentationOptions) => Promise<PresentationWindowStatus>;
+  stopPresentation: () => Promise<PresentationWindowStatus>;
+  getPresentationStatus: () => Promise<PresentationWindowStatus>;
+  swapPresentationDisplays: () => Promise<PresentationWindowStatus>;
+  setPresentationDisplays: (params: {
+    audienceDisplayId?: number;
+    presenterDisplayId?: number;
+  }) => Promise<PresentationWindowStatus>;
+  togglePresenterWindow: (open?: boolean) => Promise<PresentationWindowStatus>;
+  setAudienceFullscreen: (fullscreen: boolean) => Promise<PresentationWindowStatus>;
+  focusPresentationWindow: (target: 'audience' | 'presenter' | 'main') => Promise<boolean>;
+  onPresentationStatusChanged: (
+    callback: (status: PresentationWindowStatus) => void,
+  ) => () => void;
 }
 
 export const IPC_CHANNELS = {
@@ -174,4 +221,14 @@ export const IPC_CHANNELS = {
   WINDOW_DOCK_PANE: 'slivie:window:dock-pane',
   WINDOW_GET_DETACHED: 'slivie:window:get-detached',
   WINDOW_DETACHED_CHANGED: 'slivie:window:detached-changed',
+  DISPLAY_GET_ALL: 'slivie:display:get-all',
+  PRESENTATION_START: 'slivie:presentation:start',
+  PRESENTATION_STOP: 'slivie:presentation:stop',
+  PRESENTATION_GET_STATUS: 'slivie:presentation:get-status',
+  PRESENTATION_STATUS_CHANGED: 'slivie:presentation:status-changed',
+  PRESENTATION_SWAP_DISPLAYS: 'slivie:presentation:swap-displays',
+  PRESENTATION_SET_DISPLAYS: 'slivie:presentation:set-displays',
+  PRESENTATION_TOGGLE_PRESENTER: 'slivie:presentation:toggle-presenter',
+  PRESENTATION_SET_AUDIENCE_FULLSCREEN: 'slivie:presentation:set-audience-fullscreen',
+  PRESENTATION_FOCUS_WINDOW: 'slivie:presentation:focus-window',
 } as const;

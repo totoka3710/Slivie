@@ -55,6 +55,10 @@ import {
   shapeHasTrimmedStroke,
   shapeNeedsCustomVectorRaster,
 } from '../vector/VectorShapeRasterizer';
+import {
+  AudioPlaybackDirection,
+  resolveAudioPlaybackPolicy,
+} from '../presentation/PresentationStateMachine';
 
 interface FramebufferBundle {
   fbo: WebGLFramebuffer;
@@ -80,6 +84,14 @@ export interface RenderFrameParams {
   renderHud?: boolean;
   /** Currently inspected/selected camera ID for highlight in Free View */
   selectedCameraId?: string | null;
+  /** Signed wall-clock playback speed (+1 normal, +4 fast-forward, -4 reverse, 0 paused) */
+  playbackSpeed?: number;
+  /** Audio direction for fast-forward / reverse policy evaluation on video tracks */
+  audioDirection?: AudioPlaybackDirection;
+  /** Forces all HTMLVideoElement decoders muted (used on Presenter previews) */
+  muteVideos?: boolean;
+  /** Blackout mode (SPEC.md §7.2): clears output to pure #000000 and pauses video textures */
+  blackout?: boolean;
 }
 
 export interface CompositorDrawStats {
@@ -257,6 +269,10 @@ export class WebGL2Compositor {
   private lastFboHeight = 0;
   private lastCanvasWidth = 1920;
   private lastCanvasHeight = 1080;
+  private framePlaybackSpeed = 1;
+  private frameAudioDirection: AudioPlaybackDirection = 'normal';
+  private frameMuteVideos = false;
+  private frameActiveTrackByObjId: Record<string, string> = {};
 
   private lastStats: CompositorDrawStats = {
     worldRenderedIds: [],
@@ -359,6 +375,10 @@ export class WebGL2Compositor {
     };
   }
 
+  pauseAllVideos(): void {
+    this.videoManager.pauseAllVideos();
+  }
+
   /**
    * Reads an RGBA pixel [0..255] from `accumFbo` at logical project canvas coordinates
    * (0..settings.width left-to-right, 0..settings.height top-to-bottom).
@@ -409,10 +429,20 @@ export class WebGL2Compositor {
       show3dHelpers = false,
       renderHud = true,
       selectedCameraId = null,
+      playbackSpeed,
+      audioDirection = 'normal',
+      muteVideos = false,
+      blackout = false,
     } = params;
     const gl = this.gl;
     const resolvedScene =
       evaluatedScene ?? evaluateProjectAtTime(project, currentTime);
+
+    this.framePlaybackSpeed =
+      playbackSpeed !== undefined ? playbackSpeed : isPlaying ? 1 : 0;
+    this.frameAudioDirection = audioDirection;
+    this.frameMuteVideos = muteVideos;
+    this.frameActiveTrackByObjId = resolvedScene.activeTrackIdByObjId;
 
     const canvasW = project.settings.width;
     const canvasH = project.settings.height;
@@ -430,6 +460,44 @@ export class WebGL2Compositor {
     }
 
     const accum = this.accumFbo!;
+
+    // Blackout Mode (SPEC.md §7.2): Output complete pure black (#000000) & pause video textures
+    if (blackout) {
+      this.videoManager.pauseAllVideos();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, accum.fbo);
+      gl.viewport(0, 0, fboW, fboH);
+      gl.disable(gl.DEPTH_TEST);
+      gl.disable(gl.STENCIL_TEST);
+      gl.disable(gl.BLEND);
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, accum.fbo);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+      gl.blitFramebuffer(
+        0,
+        0,
+        fboW,
+        fboH,
+        0,
+        0,
+        fboW,
+        fboH,
+        gl.COLOR_BUFFER_BIT,
+        gl.NEAREST,
+      );
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+      this.lastStats = {
+        worldRenderedIds: [],
+        worldCulledIds: [],
+        hudRenderedIds: [],
+        transitionType: null,
+        transitionProgress: 0,
+        activeCameraId: resolvedScene.cameraEvaluation.activeCameraId,
+      };
+      return;
+    }
     const camEval = resolvedScene.cameraEvaluation;
     const activeTransition = cameraOverride ? null : camEval.transition;
 
@@ -1824,6 +1892,12 @@ export class WebGL2Compositor {
       activeVideoObjectIds.add(obj.id);
       const asset = project.assets[obj.assetId];
       const status = assetStatuses[obj.assetId];
+      const allowVideoAudioByPolicy = resolveAudioPlaybackPolicy({
+        project,
+        direction: this.frameAudioDirection,
+        timelineTime: currentTime,
+        trackId: this.frameActiveTrackByObjId[obj.id],
+      });
       const { texture } = this.videoManager.getTextureForVideo({
         obj,
         asset,
@@ -1832,6 +1906,9 @@ export class WebGL2Compositor {
         clipStartTime,
         isPlaying,
         isTrackMuted,
+        playbackSpeed: this.framePlaybackSpeed,
+        allowAudio: allowVideoAudioByPolicy,
+        muteAudioOverride: this.frameMuteVideos,
       });
 
       gl.uniform1i(gl.getUniformLocation(p, 'u_fillType'), 4);

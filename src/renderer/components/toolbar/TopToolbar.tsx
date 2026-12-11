@@ -1,9 +1,11 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
+  ArrowLeftRight,
   BarChart3,
   Box,
+  ChevronDown,
   Circle,
   Code2,
   Columns2,
@@ -16,8 +18,11 @@ import {
   Hand,
   ImagePlus,
   Maximize,
+  MonitorPlay,
   Moon,
   MousePointer,
+  Play,
+  Presentation,
   Redo2,
   Ruler,
   Save,
@@ -35,6 +40,12 @@ import {
 } from 'lucide-react';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { PreviewQuality, useUIStore, ViewportMode } from '@renderer/store/uiStore';
+import { usePresentationStore } from '@renderer/store/presentationStore';
+import {
+  endPresentationSession,
+  launchPresentationFromWorkspace,
+} from '@renderer/store/windowSync';
+import { PresentationLayoutMode } from '@shared/ipc/channels';
 
 export const TopToolbar: React.FC = () => {
   const project = useProjectStore((s) => s.project);
@@ -55,6 +66,53 @@ export const TopToolbar: React.FC = () => {
   const previewQuality = useUIStore((s) => s.previewQuality);
   const effectBypass = useUIStore((s) => s.effectBypass);
   const viewportZoom = useUIStore((s) => s.viewportZoom);
+
+  const presentationActive = usePresentationStore((s) => s.active);
+  const presWindowStatus = usePresentationStore((s) => s.windowStatus);
+  const preferredLayoutMode = usePresentationStore((s) => s.preferredLayoutMode);
+  const preferredAudienceDisplayId = usePresentationStore(
+    (s) => s.preferredAudienceDisplayId,
+  );
+  const preferredPresenterDisplayId = usePresentationStore(
+    (s) => s.preferredPresenterDisplayId,
+  );
+
+  const [presMenuOpen, setPresMenuOpen] = useState(false);
+  const [presMenuPos, setPresMenuPos] = useState({ top: 44, right: 12 });
+  const presMenuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const presMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!presMenuOpen) return;
+    const onDocDown = (e: MouseEvent): void => {
+      const target = e.target as Node | null;
+      if (
+        presMenuRef.current?.contains(target) ||
+        presMenuBtnRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setPresMenuOpen(false);
+    };
+    window.addEventListener('mousedown', onDocDown);
+    return () => window.removeEventListener('mousedown', onDocDown);
+  }, [presMenuOpen]);
+
+  const togglePresMenu = (): void => {
+    if (!presMenuOpen && presMenuBtnRef.current) {
+      const rect = presMenuBtnRef.current.getBoundingClientRect();
+      setPresMenuPos({
+        top: Math.round(rect.bottom + 4),
+        right: Math.max(8, Math.round(window.innerWidth - rect.right)),
+      });
+      if (window.slivieApi) {
+        void window.slivieApi.getPresentationStatus().then((st) => {
+          usePresentationStore.getState().setWindowStatus(st);
+        });
+      }
+    }
+    setPresMenuOpen((prev) => !prev);
+  };
 
   const offlineCount = Object.keys(project.assets).filter(
     (id) => !assetStatuses[id]?.online,
@@ -549,6 +607,42 @@ export const TopToolbar: React.FC = () => {
         </button>
       </div>
 
+      {/* Presentation Mode Start / End & Multi-Monitor Selector (SPEC.md §7.1) */}
+      <div className="slv-toolbar-group" data-testid="toolbar-presentation-group">
+        {presentationActive ? (
+          <button
+            className="slv-btn slv-btn-danger"
+            onClick={() => void endPresentationSession()}
+            title="End Active Presentation (Esc)"
+            data-testid="btn-stop-presentation"
+          >
+            <Square size={12} />
+            <span>End Show</span>
+          </button>
+        ) : (
+          <button
+            className="slv-btn slv-btn-primary"
+            onClick={() =>
+              void launchPresentationFromWorkspace({ startFrom: 'beginning' })
+            }
+            title="Start Presentation Mode (F5 — Auto Dual-Monitor / Fullscreen)"
+            data-testid="btn-start-presentation"
+          >
+            <Presentation size={14} />
+            <span>Present</span>
+          </button>
+        )}
+        <button
+          ref={presMenuBtnRef}
+          className={`slv-btn slv-btn-icon ${presMenuOpen ? 'active' : ''}`}
+          onClick={togglePresMenu}
+          title="Presentation Display & Launch Options"
+          data-testid="btn-presentation-menu"
+        >
+          <ChevronDown size={13} />
+        </button>
+      </div>
+
       {/* Theme Switcher */}
       <div className="slv-toolbar-group">
         <button
@@ -570,6 +664,177 @@ export const TopToolbar: React.FC = () => {
         >
           {sourceFormat.toUpperCase()}
         </span>
+      )}
+
+      {/* Presentation Display & Launch Mode Popover Menu */}
+      {presMenuOpen && (
+        <div
+          ref={presMenuRef}
+          className="slv-context-menu slv-pres-menu"
+          style={{
+            top: presMenuPos.top,
+            right: presMenuPos.right,
+            width: 295,
+          }}
+          data-testid="presentation-launch-menu"
+        >
+          <div className="slv-pres-menu-title">
+            <span>Presentation Output (SPEC §7.1)</span>
+            <span className="slv-badge slv-badge-glass">
+              {presWindowStatus.displays.length || 1} Display
+              {(presWindowStatus.displays.length || 1) > 1 ? 's' : ''}
+            </span>
+          </div>
+
+          <button
+            className="slv-context-item"
+            onClick={() => {
+              setPresMenuOpen(false);
+              void launchPresentationFromWorkspace({ startFrom: 'beginning' });
+            }}
+            data-testid="btn-present-from-start"
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Play size={12} />
+              <span>Start from Beginning</span>
+            </span>
+            <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>F5</span>
+          </button>
+
+          <button
+            className="slv-context-item"
+            onClick={() => {
+              setPresMenuOpen(false);
+              void launchPresentationFromWorkspace({ startFrom: 'current' });
+            }}
+            data-testid="btn-present-from-current"
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Presentation size={12} />
+              <span>Start from Playhead</span>
+            </span>
+            <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+              Shift+F5
+            </span>
+          </button>
+
+          <button
+            className="slv-context-item"
+            onClick={() => {
+              setPresMenuOpen(false);
+              void launchPresentationFromWorkspace({
+                startFrom: 'beginning',
+                layoutMode: 'dual-preview',
+                audienceFullscreen: false,
+              });
+            }}
+            data-testid="btn-present-dual-preview"
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <MonitorPlay size={12} />
+              <span>Dual-Window Mode (Audience + Presenter)</span>
+            </span>
+          </button>
+
+          <div className="slv-context-sep" />
+
+          <div style={{ padding: '4px 6px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <label className="slv-row" style={{ fontSize: 11 }}>
+              <span>Layout Mode</span>
+              <select
+                className="slv-select"
+                style={{ width: 160 }}
+                value={preferredLayoutMode}
+                onChange={(e) =>
+                  usePresentationStore.getState().setDisplayPreferences({
+                    layoutMode: e.target.value as PresentationLayoutMode,
+                  })
+                }
+                data-testid="select-presentation-layout-mode"
+              >
+                <option value="auto">Auto (Dual / Single FS)</option>
+                <option value="dual-preview">Dual-Window Preview</option>
+                <option value="audience-only">Audience Fullscreen Only</option>
+              </select>
+            </label>
+
+            {presWindowStatus.displays.length > 0 && (
+              <>
+                <label className="slv-row" style={{ fontSize: 11 }}>
+                  <span>Audience</span>
+                  <select
+                    className="slv-select"
+                    style={{ width: 160 }}
+                    value={
+                      preferredAudienceDisplayId ??
+                      presWindowStatus.audienceDisplayId ??
+                      ''
+                    }
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (!Number.isFinite(val)) return;
+                      usePresentationStore
+                        .getState()
+                        .setDisplayPreferences({ audienceDisplayId: val });
+                      void window.slivieApi?.setPresentationDisplays({
+                        audienceDisplayId: val,
+                      });
+                    }}
+                    data-testid="select-audience-display"
+                  >
+                    <option value="">Auto</option>
+                    {presWindowStatus.displays.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="slv-row" style={{ fontSize: 11 }}>
+                  <span>Presenter</span>
+                  <select
+                    className="slv-select"
+                    style={{ width: 160 }}
+                    value={
+                      preferredPresenterDisplayId ??
+                      presWindowStatus.presenterDisplayId ??
+                      ''
+                    }
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (!Number.isFinite(val)) return;
+                      usePresentationStore
+                        .getState()
+                        .setDisplayPreferences({ presenterDisplayId: val });
+                      void window.slivieApi?.setPresentationDisplays({
+                        presenterDisplayId: val,
+                      });
+                    }}
+                    data-testid="select-presenter-display"
+                  >
+                    <option value="">Auto</option>
+                    {presWindowStatus.displays.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <button
+                  className="slv-btn"
+                  style={{ width: '100%' }}
+                  onClick={() => void window.slivieApi?.swapPresentationDisplays()}
+                  data-testid="btn-toolbar-swap-displays"
+                >
+                  <ArrowLeftRight size={12} />
+                  <span>Swap Audience / Presenter Displays</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
       )}
     </header>
   );

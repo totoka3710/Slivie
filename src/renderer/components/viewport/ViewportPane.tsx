@@ -1,9 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeftRight,
   Diamond,
   ExternalLink,
   FastForward,
   Minimize2,
+  MonitorPlay,
+  Presentation,
+  Square,
   Video,
 } from 'lucide-react';
 import { WebGL2Compositor } from '@renderer/engine/webgl/Compositor';
@@ -15,6 +19,9 @@ import { findSnappedActionPoint } from '@renderer/engine/evaluator/TimelineSnap'
 import { sharedWebAudioEngine } from '@renderer/engine/audio/WebAudioEngine';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { useUIStore } from '@renderer/store/uiStore';
+import { usePresentationStore } from '@renderer/store/presentationStore';
+import { endPresentationSession } from '@renderer/store/windowSync';
+import { computeNextActionPointTarget } from '@renderer/engine/presentation/PresentationStateMachine';
 import {
   computeCanvasSnap,
   computeWorldMat2D,
@@ -82,6 +89,8 @@ export const ViewportPane: React.FC = () => {
   const panY = useUIStore((s) => s.viewportPanY);
   const fitTrigger = useUIStore((s) => s.fitTrigger);
   const activeSnapGuides = useUIStore((s) => s.activeSnapGuides);
+  const presentationActive = usePresentationStore((s) => s.active);
+  const presWindowStatus = usePresentationStore((s) => s.windowStatus);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -267,6 +276,19 @@ export const ViewportPane: React.FC = () => {
       getAudioDiagnostics: () => sharedWebAudioEngine.getDiagnostics(),
       getMediaDiagnostics: () =>
         compositorRef.current ? compositorRef.current.getMediaDiagnostics() : null,
+      getPresentationDiagnostics: () => {
+        const ps = usePresentationStore.getState();
+        const proj = useProjectStore.getState().project;
+        return {
+          active: ps.active,
+          playback: ps.playback,
+          blackout: ps.blackout,
+          laser: ps.laser,
+          timer: ps.timer,
+          nextTarget: computeNextActionPointTarget(proj, ps.playback),
+          windowStatus: ps.windowStatus,
+        };
+      },
       importMediaPaths: async (paths: string[]) => {
         if (!window.slivieApi) return [];
         const pState = useProjectStore.getState();
@@ -409,8 +431,13 @@ export const ViewportPane: React.FC = () => {
   }, [showCameraView]);
 
   // Render WebGL2 Camera View frame whenever project or evaluated scene updates
+  // (Automatically pauses editor rendering & video decoders while Presentation Mode is live)
   useEffect(() => {
     if (!showCameraView || !compositorRef.current) return;
+    if (presentationActive) {
+      compositorRef.current.pauseAllVideos();
+      return;
+    }
     compositorRef.current.renderFrame({
       project,
       evaluatedScene,
@@ -423,6 +450,7 @@ export const ViewportPane: React.FC = () => {
     });
   }, [
     showCameraView,
+    presentationActive,
     project,
     evaluatedScene,
     assetStatuses,
@@ -939,9 +967,66 @@ export const ViewportPane: React.FC = () => {
           minWidth: 180,
           height: '100%',
           overflow: 'hidden',
+          position: 'relative',
         }}
         data-testid="camera-view-pane"
       >
+        {presentationActive && (
+          <div
+            className="slv-viewport-presenting-banner"
+            data-testid="viewport-presenting-banner"
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Presentation size={15} color="var(--accent)" />
+              <strong>Presentation Mode Active</strong>
+              <span className="slv-badge slv-badge-online">LIVE</span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                className="slv-btn"
+                onClick={() =>
+                  void window.slivieApi?.focusPresentationWindow('audience')
+                }
+                data-testid="btn-focus-audience"
+              >
+                <Presentation size={12} />
+                <span>Audience</span>
+              </button>
+              <button
+                className="slv-btn"
+                onClick={() =>
+                  void window.slivieApi?.togglePresenterWindow(
+                    presWindowStatus.presenterOpen ? undefined : true,
+                  )
+                }
+                data-testid="btn-open-presenter-from-banner"
+              >
+                <MonitorPlay size={12} />
+                <span>
+                  {presWindowStatus.presenterOpen
+                    ? 'Hide Presenter'
+                    : 'Open Presenter'}
+                </span>
+              </button>
+              <button
+                className="slv-btn"
+                onClick={() => void window.slivieApi?.swapPresentationDisplays()}
+                data-testid="btn-banner-swap-displays"
+              >
+                <ArrowLeftRight size={12} />
+                <span>Swap</span>
+              </button>
+              <button
+                className="slv-btn slv-btn-danger"
+                onClick={() => void endPresentationSession()}
+                data-testid="btn-banner-end-presentation"
+              >
+                <Square size={11} />
+                <span>End Show</span>
+              </button>
+            </div>
+          </div>
+        )}
         {/* Camera View Header Strip (shown in Dual Mode or whenever a Camera Transition is active) */}
         {(viewportMode === 'dual' || activeCamEval.transition) && (
           <div

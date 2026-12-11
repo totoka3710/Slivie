@@ -208,6 +208,9 @@ export class VideoTextureManager {
     clipStartTime: number;
     isPlaying: boolean;
     isTrackMuted: boolean;
+    playbackSpeed?: number;
+    allowAudio?: boolean;
+    muteAudioOverride?: boolean;
   }): { texture: WebGLTexture; isOffline: boolean } {
     const {
       obj,
@@ -217,6 +220,9 @@ export class VideoTextureManager {
       clipStartTime,
       isPlaying,
       isTrackMuted,
+      playbackSpeed = isPlaying ? 1 : 0,
+      allowAudio = true,
+      muteAudioOverride = false,
     } = params;
 
     if (!asset || !status || !status.online) {
@@ -265,8 +271,12 @@ export class VideoTextureManager {
     });
     entry.targetTime = sample.sourceTime;
 
-    // Synchronize playback rate, volume, and mute state
-    const safeRate = Math.max(0.1, Math.min(16, obj.playbackRate || 1));
+    const isForwardPlaying = isPlaying && playbackSpeed > 0.01 && !sample.ended;
+    const isReversing = isPlaying && playbackSpeed < -0.01;
+    const speedMag = isForwardPlaying ? playbackSpeed : 1;
+
+    // Synchronize playback rate, volume, and mute state (incorporating Presentation FF/Reverse policy)
+    const safeRate = Math.max(0.1, Math.min(16, (obj.playbackRate || 1) * speedMag));
     if (Math.abs(video.playbackRate - safeRate) > 1e-3) {
       try {
         video.playbackRate = safeRate;
@@ -278,7 +288,12 @@ export class VideoTextureManager {
     if (Math.abs(video.volume - safeVol) > 1e-3) {
       video.volume = safeVol;
     }
-    const effectiveMuted = !isPlaying || obj.muted || isTrackMuted;
+    const effectiveMuted =
+      muteAudioOverride ||
+      !isForwardPlaying ||
+      !allowAudio ||
+      obj.muted ||
+      isTrackMuted;
     if (video.muted !== effectiveMuted) {
       video.muted = effectiveMuted;
     }
@@ -286,8 +301,9 @@ export class VideoTextureManager {
     // Synchronize timeline head <-> HTMLVideoElement decoder clock
     if (video.readyState >= 1) {
       const drift = Math.abs(video.currentTime - sample.sourceTime);
-      if (isPlaying && !sample.ended) {
-        if (drift > 0.25) {
+      if (isForwardPlaying) {
+        const maxDrift = Math.max(0.25, 0.16 * safeRate);
+        if (drift > maxDrift) {
           if (video.seeking) {
             entry.pendingSeekTime = sample.sourceTime;
           } else {
@@ -309,7 +325,8 @@ export class VideoTextureManager {
             // Ignore pause errors
           }
         }
-        if (drift > 0.025) {
+        const seekThreshold = isReversing ? 0.04 : 0.025;
+        if (drift > seekThreshold) {
           if (video.seeking) {
             entry.pendingSeekTime = sample.sourceTime;
           } else {
@@ -365,6 +382,10 @@ export class VideoTextureManager {
         }
       }
     }
+  }
+
+  pauseAllVideos(): void {
+    this.pauseInactiveVideos(new Set());
   }
 
   getDiagnostics(): Record<string, VideoDiagnosticEntry> {

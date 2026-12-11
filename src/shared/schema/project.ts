@@ -428,6 +428,11 @@ export interface TimelineTrack {
   solo: boolean;
   colorLabel: string;
   spaceOverride: 'inherit' | 'world' | 'hud';
+  /** Optional track-level override for Fast-Forward / Reverse audio playback (SPEC.md §7.2) */
+  audioPolicy?: {
+    fastForwardAudio?: 'inherit' | 'on' | 'off';
+    reverseAudio?: 'inherit' | 'on' | 'off';
+  };
 }
 
 export interface ObjectClip {

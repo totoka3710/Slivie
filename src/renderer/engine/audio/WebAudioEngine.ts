@@ -5,6 +5,10 @@ import {
   decodeWavPcmSamples,
   extractWaveformPeaksFromChannels,
 } from './AudioWaveform';
+import {
+  AudioPlaybackDirection,
+  resolveAudioPlaybackPolicy,
+} from '@renderer/engine/presentation/PresentationStateMachine';
 
 export interface CachedAudioAsset {
   assetId: string;
@@ -12,6 +16,7 @@ export interface CachedAudioAsset {
   duration: number;
   peaks: number[];
   audioBuffer: AudioBuffer | null;
+  reversedAudioBuffer: AudioBuffer | null;
 }
 
 interface ActiveAudioVoice {
@@ -21,6 +26,8 @@ interface ActiveAudioVoice {
   gainNode: GainNode;
   startedAtContextTime: number;
   startAssetOffset: number;
+  playbackRate: number;
+  isReversed: boolean;
   lastAppliedGain: number;
   lastTimelineTime: number;
 }
@@ -29,11 +36,16 @@ export interface WebAudioDiagnostics {
   contextState: string;
   loadedAssetIds: string[];
   waveformBucketCounts: Record<string, number>;
+  lastDirection: AudioPlaybackDirection;
+  lastPlaybackRate: number;
+  suppressedByPolicyClipIds: string[];
   activeVoices: Array<{
     clipId: string;
     assetId: string;
     currentAssetOffset: number;
     effectiveGain: number;
+    playbackRate: number;
+    isReversed: boolean;
     driftSeconds: number;
   }>;
 }
@@ -56,12 +68,35 @@ function decodeBase64DataUrlToBytes(dataUrl: string): Uint8Array | null {
   return null;
 }
 
+function buildReversedAudioBuffer(
+  ctx: AudioContext,
+  src: AudioBuffer,
+): AudioBuffer {
+  const rev = ctx.createBuffer(
+    src.numberOfChannels,
+    src.length,
+    src.sampleRate,
+  );
+  for (let c = 0; c < src.numberOfChannels; c++) {
+    const input = src.getChannelData(c);
+    const output = rev.getChannelData(c);
+    const len = input.length;
+    for (let i = 0; i < len; i++) {
+      output[i] = input[len - 1 - i];
+    }
+  }
+  return rev;
+}
+
 export class WebAudioEngine {
   private ctx: AudioContext | null = null;
   private cache = new Map<string, CachedAudioAsset>();
   private loadingKeys = new Set<string>();
   private activeVoices = new Map<string, ActiveAudioVoice>();
   private listeners = new Set<() => void>();
+  private lastDirection: AudioPlaybackDirection = 'normal';
+  private lastPlaybackRate = 1;
+  private suppressedByPolicyClipIds: string[] = [];
 
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
@@ -122,11 +157,13 @@ export class WebAudioEngine {
       if (this.loadingKeys.has(loadKey)) continue;
       this.loadingKeys.add(loadKey);
 
-      void this.loadSingleAudioAsset(asset, sourceUrl, onDurationResolved).finally(
-        () => {
-          this.loadingKeys.delete(loadKey);
-        },
-      );
+      void this.loadSingleAudioAsset(
+        asset,
+        sourceUrl,
+        onDurationResolved,
+      ).finally(() => {
+        this.loadingKeys.delete(loadKey);
+      });
     }
   }
 
@@ -203,9 +240,13 @@ export class WebAudioEngine {
         duration,
         peaks,
         audioBuffer,
+        reversedAudioBuffer: null,
       });
 
-      if (duration > 0 && (!asset.duration || Math.abs(asset.duration - duration) > 0.02)) {
+      if (
+        duration > 0 &&
+        (!asset.duration || Math.abs(asset.duration - duration) > 0.02)
+      ) {
         onDurationResolved?.(asset.id, Math.round(duration * 1000) / 1000);
       }
 
@@ -217,16 +258,30 @@ export class WebAudioEngine {
 
   /**
    * Synchronizes real-time Web Audio voices to the current timeline playhead,
-   * playback state, Mute/Solo states, clip Trim, Gain, and Fade-In/Fade-Out envelopes.
+   * playback speed/direction (Normal 1x, Fast-Forward N×, Reverse -N×),
+   * fast-forward/reverse audio policies (clip / track / AP / SPEC §7.2 defaults),
+   * Mute/Solo states, clip Trim, Gain, and Fade-In/Fade-Out envelopes.
    */
   syncPlayback(params: {
     project: SlivieProject;
     assetStatuses: Record<string, AssetAvailabilityInfo>;
     timelineTime: number;
     shouldPlayAudio: boolean;
+    playbackRate?: number;
+    playbackDirection?: AudioPlaybackDirection;
   }): void {
-    const { project, assetStatuses, timelineTime, shouldPlayAudio } = params;
+    const {
+      project,
+      assetStatuses,
+      timelineTime,
+      shouldPlayAudio,
+      playbackRate = 1,
+      playbackDirection = 'normal',
+    } = params;
     this.ensureProjectAudioAssetsLoaded(project, assetStatuses);
+    this.lastDirection = playbackDirection;
+    this.lastPlaybackRate = shouldPlayAudio ? playbackRate : 0;
+    this.suppressedByPolicyClipIds = [];
 
     if (!shouldPlayAudio) {
       this.stopAllVoices();
@@ -240,6 +295,8 @@ export class WebAudioEngine {
       void ctx.resume().catch(() => undefined);
     }
 
+    const absRate = Math.max(0.1, Math.min(16, Math.abs(playbackRate || 1)));
+    const isReverse = playbackDirection === 'reverse' || playbackRate < 0;
     const activeClipIdsThisTick = new Set<string>();
 
     for (const clip of Object.values(project.clips)) {
@@ -249,6 +306,18 @@ export class WebAudioEngine {
 
       const localTime = timelineTime - clip.startTime;
       if (localTime < 0 || localTime >= clip.duration - 0.012) {
+        continue;
+      }
+
+      // Check SPEC.md §7.2 Fast-Forward / Reverse audio policy (clip -> track -> AP -> default)
+      const allowedByPolicy = resolveAudioPlaybackPolicy({
+        project,
+        direction: playbackDirection,
+        timelineTime,
+        clip,
+      });
+      if (!allowedByPolicy) {
+        this.suppressedByPolicyClipIds.push(clip.id);
         continue;
       }
 
@@ -263,34 +332,76 @@ export class WebAudioEngine {
         continue;
       }
 
-      activeClipIdsThisTick.add(clip.id);
       const effectiveGain = computeEffectiveAudioClipGain(
         clip,
         project.tracks,
         timelineTime,
       );
 
+      activeClipIdsThisTick.add(clip.id);
+
       let voice = this.activeVoices.get(clip.id);
       if (voice) {
-        const expectedOffset =
-          voice.startAssetOffset + (ctx.currentTime - voice.startedAtContextTime);
+        const elapsedCtx = Math.max(0, ctx.currentTime - voice.startedAtContextTime);
+        const expectedOffset = voice.isReversed
+          ? voice.startAssetOffset - elapsedCtx * voice.playbackRate
+          : voice.startAssetOffset + elapsedCtx * voice.playbackRate;
         const drift = Math.abs(expectedOffset - targetAssetOffset);
-        if (drift > 0.055 || voice.assetId !== clip.assetId) {
+        const maxDrift = Math.max(0.055, 0.045 * absRate);
+        if (
+          drift > maxDrift ||
+          voice.assetId !== clip.assetId ||
+          voice.isReversed !== isReverse ||
+          Math.abs(voice.playbackRate - absRate) > 0.05
+        ) {
           this.stopVoice(clip.id);
           voice = undefined;
         }
       }
 
       if (!voice) {
-        voice = this.startVoice(
-          ctx,
-          clip,
-          cached.audioBuffer,
-          targetAssetOffset,
-          clip.duration - localTime,
-          effectiveGain,
-          timelineTime,
-        );
+        if (isReverse) {
+          if (!cached.reversedAudioBuffer) {
+            cached.reversedAudioBuffer = buildReversedAudioBuffer(
+              ctx,
+              cached.audioBuffer,
+            );
+          }
+          const revBuffer = cached.reversedAudioBuffer;
+          const revStartOffset = Math.max(
+            0,
+            Math.min(revBuffer.duration - 0.01, revBuffer.duration - targetAssetOffset),
+          );
+          const remainingReverseDur = Math.max(
+            0.01,
+            targetAssetOffset - clip.trimIn,
+          );
+          voice = this.startVoice({
+            ctx,
+            clip,
+            buffer: revBuffer,
+            bufferStartOffset: revStartOffset,
+            assetOffset: targetAssetOffset,
+            playableBufferDuration: remainingReverseDur,
+            initialGain: effectiveGain,
+            playbackRate: absRate,
+            isReversed: true,
+            timelineTime,
+          });
+        } else {
+          voice = this.startVoice({
+            ctx,
+            clip,
+            buffer: cached.audioBuffer,
+            bufferStartOffset: targetAssetOffset,
+            assetOffset: targetAssetOffset,
+            playableBufferDuration: clip.duration - localTime,
+            initialGain: effectiveGain,
+            playbackRate: absRate,
+            isReversed: false,
+            timelineTime,
+          });
+        }
       } else {
         voice.gainNode.gain.setTargetAtTime(effectiveGain, ctx.currentTime, 0.008);
         voice.lastAppliedGain = effectiveGain;
@@ -298,7 +409,7 @@ export class WebAudioEngine {
       }
     }
 
-    // Stop any voices whose clips are no longer overlapping playhead
+    // Stop any voices whose clips are no longer overlapping playhead or muted by policy
     for (const clipId of Array.from(this.activeVoices.keys())) {
       if (!activeClipIdsThisTick.has(clipId)) {
         this.stopVoice(clipId);
@@ -306,18 +417,34 @@ export class WebAudioEngine {
     }
   }
 
-  private startVoice(
-    ctx: AudioContext,
-    clip: AudioClip,
-    buffer: AudioBuffer,
-    assetOffset: number,
-    remainingClipDuration: number,
-    initialGain: number,
-    timelineTime: number,
-  ): ActiveAudioVoice | undefined {
+  private startVoice(params: {
+    ctx: AudioContext;
+    clip: AudioClip;
+    buffer: AudioBuffer;
+    bufferStartOffset: number;
+    assetOffset: number;
+    playableBufferDuration: number;
+    initialGain: number;
+    playbackRate: number;
+    isReversed: boolean;
+    timelineTime: number;
+  }): ActiveAudioVoice | undefined {
+    const {
+      ctx,
+      clip,
+      buffer,
+      bufferStartOffset,
+      assetOffset,
+      playableBufferDuration,
+      initialGain,
+      playbackRate,
+      isReversed,
+      timelineTime,
+    } = params;
     try {
       const sourceNode = ctx.createBufferSource();
       sourceNode.buffer = buffer;
+      sourceNode.playbackRate.setValueAtTime(playbackRate, ctx.currentTime);
 
       const gainNode = ctx.createGain();
       gainNode.gain.setValueAtTime(initialGain, ctx.currentTime);
@@ -327,10 +454,10 @@ export class WebAudioEngine {
 
       const playableDuration = Math.max(
         0.01,
-        Math.min(remainingClipDuration, buffer.duration - assetOffset),
+        Math.min(playableBufferDuration, buffer.duration - bufferStartOffset),
       );
       const startedAt = ctx.currentTime;
-      sourceNode.start(0, assetOffset, playableDuration);
+      sourceNode.start(0, bufferStartOffset, playableDuration);
 
       const voice: ActiveAudioVoice = {
         clipId: clip.id,
@@ -339,6 +466,8 @@ export class WebAudioEngine {
         gainNode,
         startedAtContextTime: startedAt,
         startAssetOffset: assetOffset,
+        playbackRate,
+        isReversed,
         lastAppliedGain: initialGain,
         lastTimelineTime: timelineTime,
       };
@@ -389,13 +518,17 @@ export class WebAudioEngine {
 
     const nowCtx = this.ctx?.currentTime ?? 0;
     const activeVoices = Array.from(this.activeVoices.values()).map((v) => {
-      const currentAssetOffset =
-        v.startAssetOffset + Math.max(0, nowCtx - v.startedAtContextTime);
+      const elapsed = Math.max(0, nowCtx - v.startedAtContextTime);
+      const currentAssetOffset = v.isReversed
+        ? Math.max(0, v.startAssetOffset - elapsed * v.playbackRate)
+        : v.startAssetOffset + elapsed * v.playbackRate;
       return {
         clipId: v.clipId,
         assetId: v.assetId,
         currentAssetOffset: Math.round(currentAssetOffset * 1000) / 1000,
         effectiveGain: Math.round(v.lastAppliedGain * 1000) / 1000,
+        playbackRate: v.playbackRate,
+        isReversed: v.isReversed,
         driftSeconds: 0,
       };
     });
@@ -404,6 +537,9 @@ export class WebAudioEngine {
       contextState: this.ctx?.state ?? 'uninitialized',
       loadedAssetIds: Array.from(this.cache.keys()),
       waveformBucketCounts,
+      lastDirection: this.lastDirection,
+      lastPlaybackRate: this.lastPlaybackRate,
+      suppressedByPolicyClipIds: [...this.suppressedByPolicyClipIds],
       activeVoices,
     };
   }

@@ -60,6 +60,9 @@ const ProjectSettingsModal: React.FC<{ onClose: () => void }> = ({
   const [fps, setFps] = useState(project.settings.fps);
   const [duration, setDuration] = useState(project.settings.duration);
   const [gridSize, setGridSize] = useState(project.settings.gridSize);
+  const [fastForwardMultiplier, setFastForwardMultiplier] = useState(
+    project.settings.fastForwardMultiplier ?? 4,
+  );
 
   const applyResolutionPreset = (w: number, h: number): void => {
     setWidth(w);
@@ -75,6 +78,7 @@ const ProjectSettingsModal: React.FC<{ onClose: () => void }> = ({
       fps: Math.max(1, Math.min(240, Math.round(fps))),
       duration: Math.max(1, duration),
       gridSize: Math.max(8, Math.round(gridSize)),
+      fastForwardMultiplier: Math.max(1.5, Math.min(16, fastForwardMultiplier)),
     });
     useUIStore.getState().requestViewportFit();
     onClose();
@@ -181,16 +185,29 @@ const ProjectSettingsModal: React.FC<{ onClose: () => void }> = ({
           />
         </div>
 
-        <ScrubNumberInput
-          label="Grid Size"
-          value={gridSize}
-          min={8}
-          max={512}
-          step={4}
-          decimals={0}
-          unit="px"
-          onChange={(v) => setGridSize(v)}
-        />
+        <div className="slv-grid-2">
+          <ScrubNumberInput
+            label="Grid Size"
+            value={gridSize}
+            min={8}
+            max={512}
+            step={4}
+            decimals={0}
+            unit="px"
+            onChange={(v) => setGridSize(v)}
+          />
+          <ScrubNumberInput
+            label="FF Speed"
+            value={fastForwardMultiplier}
+            min={1.5}
+            max={16}
+            step={0.5}
+            decimals={1}
+            unit="x"
+            onChange={(v) => setFastForwardMultiplier(v)}
+            testId="scrub-project-ff-multiplier"
+          />
+        </div>
       </div>
       <div className="slv-modal-footer">
         <button className="slv-btn" onClick={onClose}>

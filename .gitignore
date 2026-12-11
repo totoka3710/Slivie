@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+out/
+dist/
+release/
+*.tsbuildinfo
+
+# Test artifacts & temporary outputs
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+coverage/
+.slv-temp/
+tmp/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*

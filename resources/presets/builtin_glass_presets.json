@@ -1,0 +1,125 @@
+[
+  {
+    "id": "builtin_liquid_glass",
+    "name": "Liquid Glass",
+    "builtIn": true,
+    "category": "glass",
+    "material": {
+      "fill": {
+        "type": "linearGradient",
+        "angle": 135,
+        "stops": [
+          { "offset": 0, "color": "#ffffff", "opacity": 0.22 },
+          { "offset": 1, "color": "#cde8ff", "opacity": 0.08 }
+        ]
+      },
+      "opacity": 1,
+      "glass": {
+        "enabled": true,
+        "backdropBlur": 18,
+        "backdropSaturation": 1.35,
+        "backdropBrightness": 0.05,
+        "backdropContrast": 1.08,
+        "refractionStrength": 0.45,
+        "bevelWidth": 28,
+        "chromaticAberration": 0.18,
+        "specularIntensity": 0.72,
+        "specularAngle": 130,
+        "specularWidth": 14,
+        "grainIntensity": 0.02
+      }
+    }
+  },
+  {
+    "id": "builtin_frosted_glass",
+    "name": "Frosted Glass",
+    "builtIn": true,
+    "category": "glass",
+    "material": {
+      "fill": {
+        "type": "solid",
+        "color": "#f4f7fb",
+        "opacity": 0.28
+      },
+      "opacity": 1,
+      "glass": {
+        "enabled": true,
+        "backdropBlur": 36,
+        "backdropSaturation": 1.2,
+        "backdropBrightness": 0.08,
+        "backdropContrast": 1.02,
+        "refractionStrength": 0.12,
+        "bevelWidth": 16,
+        "chromaticAberration": 0.03,
+        "specularIntensity": 0.38,
+        "specularAngle": 120,
+        "specularWidth": 10,
+        "grainIntensity": 0.14
+      }
+    }
+  },
+  {
+    "id": "builtin_dark_glass",
+    "name": "Dark Glass",
+    "builtIn": true,
+    "category": "glass",
+    "material": {
+      "fill": {
+        "type": "linearGradient",
+        "angle": 145,
+        "stops": [
+          { "offset": 0, "color": "#1a2234", "opacity": 0.62 },
+          { "offset": 1, "color": "#0b101b", "opacity": 0.76 }
+        ]
+      },
+      "opacity": 1,
+      "glass": {
+        "enabled": true,
+        "backdropBlur": 26,
+        "backdropSaturation": 1.4,
+        "backdropBrightness": -0.14,
+        "backdropContrast": 1.15,
+        "refractionStrength": 0.28,
+        "bevelWidth": 22,
+        "chromaticAberration": 0.1,
+        "specularIntensity": 0.55,
+        "specularAngle": 135,
+        "specularWidth": 12,
+        "grainIntensity": 0.05
+      }
+    }
+  },
+  {
+    "id": "builtin_crystal_prism",
+    "name": "Crystal Prism",
+    "builtIn": true,
+    "category": "glass",
+    "material": {
+      "fill": {
+        "type": "radialGradient",
+        "centerX": 0.3,
+        "centerY": 0.25,
+        "radius": 0.85,
+        "stops": [
+          { "offset": 0, "color": "#ffffff", "opacity": 0.25 },
+          { "offset": 1, "color": "#8be9fd", "opacity": 0.05 }
+        ]
+      },
+      "opacity": 1,
+      "glass": {
+        "enabled": true,
+        "backdropBlur": 8,
+        "backdropSaturation": 1.5,
+        "backdropBrightness": 0.04,
+        "backdropContrast": 1.12,
+        "refractionStrength": 0.75,
+        "bevelWidth": 36,
+        "chromaticAberration": 0.42,
+        "specularIntensity": 0.88,
+        "specularAngle": 115,
+        "specularWidth": 18,
+        "grainIntensity": 0.0
+      }
+    }
+  }
+]

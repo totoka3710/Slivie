@@ -20,11 +20,19 @@ import {
   interpolateCameraNodes,
   resolveEffectiveObjectSpace,
 } from '@shared/math/math3d';
+import { interpolateTextStrings } from '@renderer/engine/webgl/renderers/TextRenderer';
 
 export interface AnimatablePropertyMeta {
   path: string;
   label: string;
-  group: 'Transform' | 'Geometry' | 'Material' | 'Liquid Glass';
+  group:
+    | 'Transform'
+    | 'Geometry'
+    | 'Material'
+    | 'Liquid Glass'
+    | 'Vector'
+    | 'Text & Code'
+    | 'Chart';
   unit?: string;
   step: number;
   min?: number;
@@ -45,6 +53,10 @@ export const ANIMATABLE_PROPERTIES: AnimatablePropertyMeta[] = [
   { path: 'transform.scaleY', label: 'Scale Y', group: 'Transform', step: 0.05, min: 0.01 },
   { path: 'transform.scaleZ', label: 'Scale Z', group: 'Transform', step: 0.05, min: 0.01 },
   { path: 'cornerRadius', label: 'Corner Radius', group: 'Geometry', unit: 'px', step: 1, min: 0 },
+  { path: 'morphProgress', label: 'Path Morph Progress', group: 'Vector', step: 0.02, min: 0, max: 1 },
+  { path: 'material.stroke.trimStart', label: 'Stroke Trim Start', group: 'Vector', step: 0.02, min: 0, max: 1 },
+  { path: 'material.stroke.trimEnd', label: 'Stroke Trim End', group: 'Vector', step: 0.02, min: 0, max: 1 },
+  { path: 'material.stroke.trimOffset', label: 'Stroke Trim Offset', group: 'Vector', step: 0.02 },
   { path: 'material.opacity', label: 'Opacity', group: 'Material', step: 0.02, min: 0, max: 1 },
   { path: 'material.fill.color', label: 'Fill Color', group: 'Material', step: 1, isColor: true },
   { path: 'material.fill.opacity', label: 'Fill Alpha', group: 'Material', step: 0.02, min: 0, max: 1 },
@@ -57,6 +69,24 @@ export const ANIMATABLE_PROPERTIES: AnimatablePropertyMeta[] = [
   { path: 'material.glass.specularIntensity', label: 'Specular Intensity', group: 'Liquid Glass', step: 0.05, min: 0, max: 2 },
   { path: 'material.glass.specularAngle', label: 'Specular Angle', group: 'Liquid Glass', unit: '°', step: 2 },
   { path: 'material.glass.grainIntensity', label: 'Frost Grain', group: 'Liquid Glass', step: 0.02, min: 0, max: 1 },
+  { path: 'fontSize', label: 'Font Size', group: 'Text & Code', unit: 'px', step: 1, min: 8, max: 400 },
+  { path: 'color', label: 'Text / Math Color', group: 'Text & Code', step: 1, isColor: true },
+  { path: 'letterSpacing', label: 'Letter Spacing', group: 'Text & Code', unit: 'px', step: 0.5, min: -20, max: 120 },
+  { path: 'lineHeight', label: 'Line Height', group: 'Text & Code', step: 0.05, min: 0.8, max: 3.5 },
+  { path: 'charAnimProgress', label: 'Char Anim Progress', group: 'Text & Code', step: 0.02, min: 0, max: 1 },
+  { path: 'charStagger', label: 'Char Stagger', group: 'Text & Code', step: 0.02, min: 0, max: 0.92 },
+  { path: 'charOffset.x', label: 'Char Offset X', group: 'Text & Code', unit: 'px', step: 2 },
+  { path: 'charOffset.y', label: 'Char Offset Y', group: 'Text & Code', unit: 'px', step: 2 },
+  { path: 'charScale', label: 'Char Initial Scale', group: 'Text & Code', step: 0.05, min: 0.05, max: 5 },
+  { path: 'charRotate', label: 'Char Initial Rotate', group: 'Text & Code', unit: '°', step: 2 },
+  { path: 'charOpacity', label: 'Char Initial Opacity', group: 'Text & Code', step: 0.02, min: 0, max: 1 },
+  { path: 'typewriterProgress', label: 'Typewriter Progress', group: 'Text & Code', step: 0.02, min: 0, max: 1 },
+  { path: 'countProgress', label: 'Count-Up Progress', group: 'Text & Code', step: 0.02, min: 0, max: 1 },
+  { path: 'textMorphProgress', label: 'Text Morph Progress', group: 'Text & Code', step: 0.02, min: 0, max: 1 },
+  { path: 'dimOpacity', label: 'Dimmed Line Opacity', group: 'Text & Code', step: 0.02, min: 0, max: 1 },
+  { path: 'dimBlur', label: 'Dimmed Line Blur', group: 'Text & Code', unit: 'px', step: 0.5, min: 0, max: 32 },
+  { path: 'revealProgress', label: 'Chart Reveal Progress', group: 'Chart', step: 0.02, min: 0, max: 1 },
+  { path: 'elementStagger', label: 'Chart Element Stagger', group: 'Chart', step: 0.02, min: 0, max: 0.9 },
 ];
 
 export interface DynamicReleaseSnapshot {
@@ -238,6 +268,10 @@ export function getObjectPropertyByPath(
     return 0;
   }
 
+  if (path === 'textMorphProgress' && obj.type === 'text') {
+    return obj.textMorphProgress ?? 0;
+  }
+
   const parts = path.split('.');
   let curr: unknown = obj;
   for (const part of parts) {
@@ -291,17 +325,43 @@ export function setObjectPropertyByPath(
   }
 
   const leaf = parts[parts.length - 1];
-  if (!(leaf in curr)) return;
+  const allowOptionalLeaf =
+    (leaf === 'textMorphProgress' && obj.type === 'text') ||
+    (leaf === 'cornerRadius' &&
+      (obj.type === 'text' ||
+        obj.type === 'math' ||
+        obj.type === 'code' ||
+        obj.type === 'chart'));
+  if (!(leaf in curr) && !allowOptionalLeaf) return;
 
   let finalVal = value;
   if (typeof finalVal === 'number') {
     if (!Number.isFinite(finalVal)) return;
     if (path === 'transform.width' || path === 'transform.height') {
       finalVal = Math.max(2, finalVal);
-    } else if (path === 'material.opacity') {
+    } else if (
+      path === 'material.opacity' ||
+      path === 'material.stroke.trimStart' ||
+      path === 'material.stroke.trimEnd' ||
+      path === 'morphProgress' ||
+      path === 'charAnimProgress' ||
+      path === 'charOpacity' ||
+      path === 'typewriterProgress' ||
+      path === 'countProgress' ||
+      path === 'textMorphProgress' ||
+      path === 'dimOpacity' ||
+      path === 'revealProgress'
+    ) {
       finalVal = Math.max(0, Math.min(1, finalVal));
+    } else if (path === 'charStagger' || path === 'elementStagger') {
+      finalVal = Math.max(0, Math.min(0.92, finalVal));
+    } else if (path === 'fontSize') {
+      finalVal = Math.max(8, Math.min(400, finalVal));
+    } else if (path === 'lineHeight') {
+      finalVal = Math.max(0.8, Math.min(3.5, finalVal));
     } else if (
       path === 'cornerRadius' ||
+      path === 'dimBlur' ||
       path === 'material.stroke.width' ||
       path === 'material.glass.backdropBlur' ||
       path === 'material.glass.refractionStrength' ||
@@ -313,7 +373,8 @@ export function setObjectPropertyByPath(
     } else if (
       path === 'transform.scaleX' ||
       path === 'transform.scaleY' ||
-      path === 'transform.scaleZ'
+      path === 'transform.scaleZ' ||
+      path === 'charScale'
     ) {
       finalVal = Math.max(0.01, finalVal);
     }
@@ -398,7 +459,7 @@ function blendValues(
     if (v0.startsWith('#') && v1.startsWith('#')) {
       return interpolateHexColor(v0, v1, alpha);
     }
-    return alpha < 0.5 ? v0 : v1;
+    return interpolateTextStrings(v0, v1, alpha);
   }
   const n0 = Number(v0);
   const n1 = Number(v1);

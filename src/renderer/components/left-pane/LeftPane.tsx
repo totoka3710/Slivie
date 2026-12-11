@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import {
+  BarChart3,
+  Code2,
   Copy,
   Eye,
   EyeOff,
@@ -10,8 +12,11 @@ import {
   Lock,
   Plus,
   Scissors,
+  Sigma,
   Sparkles,
+  Spline,
   Trash2,
+  Type,
   Unlock,
   Video,
   Volume2,
@@ -145,6 +150,16 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
               <Frame size={13} color="var(--accent)" />
             ) : obj.type === 'image' ? (
               <ImageIcon size={13} />
+            ) : obj.type === 'text' ? (
+              <Type size={13} color="#38bdf8" />
+            ) : obj.type === 'math' ? (
+              <Sigma size={13} color="#c084fc" />
+            ) : obj.type === 'code' ? (
+              <Code2 size={13} color="#34d399" />
+            ) : obj.type === 'chart' ? (
+              <BarChart3 size={13} color="#fbbf24" />
+            ) : obj.type === 'shape' && obj.primitive === 'custom' ? (
+              <Spline size={13} color="#fb7185" />
             ) : (
               <Layers size={13} />
             )}

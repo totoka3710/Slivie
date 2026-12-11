@@ -33,7 +33,8 @@ export type ActiveDialog =
   | 'projectSettings'
   | 'relinkMedia'
   | 'backgroundFormat'
-  | 'savePreset';
+  | 'savePreset'
+  | 'chartDataEditor';
 
 export type LeftPaneTab = 'outliner' | 'assets' | 'presets';
 
@@ -53,6 +54,8 @@ export interface UIStoreState {
   selectedActionPointId: string | null;
   selectedCameraId: string | null;
   inspectorFocus: InspectorFocus;
+  vertexEditObjectId: string | null;
+  selectedVertex: { subpathIndex: number; vertexIndex: number } | null;
 
   // Timeline expanded keyframe / Bezier graph drawer
   expandedClipId: string | null;
@@ -115,6 +118,10 @@ export interface UIStoreState {
   selectActionPoint: (id: string | null, snapTime?: number) => void;
   selectCamera: (cameraId: string | null) => void;
   setInspectorFocus: (focus: InspectorFocus) => void;
+  setVertexEditObjectId: (objectId: string | null) => void;
+  setSelectedVertex: (
+    sel: { subpathIndex: number; vertexIndex: number } | null,
+  ) => void;
 
   setExpandedClipId: (clipId: string | null) => void;
   setSelectedKeyframe: (property: string | null, keyframeId: string | null) => void;
@@ -200,6 +207,8 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
   selectedActionPointId: null,
   selectedCameraId: null,
   inspectorFocus: 'object',
+  vertexEditObjectId: null,
+  selectedVertex: null,
 
   expandedClipId: null,
   selectedChannelProperty: null,
@@ -254,7 +263,11 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
   },
 
   setActiveTool: (activeTool) => set({ activeTool }),
-  setGizmo3dEnabled: (gizmo3dEnabled) => set({ gizmo3dEnabled }),
+  setGizmo3dEnabled: (gizmo3dEnabled) =>
+    set((state) => ({
+      gizmo3dEnabled,
+      vertexEditObjectId: gizmo3dEnabled ? null : state.vertexEditObjectId,
+    })),
   setViewportMode: (viewportMode) => set({ viewportMode }),
   updateFreeViewCamera: (patch) =>
     set((state) => ({
@@ -313,11 +326,17 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
   selectObjects: (ids, additive = false) =>
     set((state) => {
       if (!additive) {
+        const keepVertexEdit =
+          state.vertexEditObjectId && ids.includes(state.vertexEditObjectId)
+            ? state.vertexEditObjectId
+            : null;
         return {
           selectedObjectIds: ids,
           selectedActionPointId: null,
           selectedCameraId: null,
           inspectorFocus: 'object',
+          vertexEditObjectId: keepVertexEdit,
+          selectedVertex: keepVertexEdit ? state.selectedVertex : null,
         };
       }
       const next = new Set(state.selectedObjectIds);
@@ -333,6 +352,8 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
         selectedActionPointId: null,
         selectedCameraId: null,
         inspectorFocus: 'object',
+        vertexEditObjectId: null,
+        selectedVertex: null,
       };
     }),
 
@@ -343,6 +364,8 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
       selectedActionPointId: null,
       selectedCameraId: null,
       inspectorFocus: 'object',
+      vertexEditObjectId: null,
+      selectedVertex: null,
     }),
 
   selectClips: (selectedClipIds, focusInspectorOnClip = false) =>
@@ -379,6 +402,13 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
     })),
 
   setInspectorFocus: (inspectorFocus) => set({ inspectorFocus }),
+  setVertexEditObjectId: (vertexEditObjectId) =>
+    set((state) => ({
+      vertexEditObjectId,
+      selectedVertex: vertexEditObjectId ? { subpathIndex: 0, vertexIndex: 0 } : null,
+      gizmo3dEnabled: vertexEditObjectId ? false : state.gizmo3dEnabled,
+    })),
+  setSelectedVertex: (selectedVertex) => set({ selectedVertex }),
 
   setExpandedClipId: (expandedClipId) =>
     set({

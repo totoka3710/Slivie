@@ -117,11 +117,13 @@ uniform mat4 u_mvpMat;
 
 out vec2 v_localPx;
 out vec2 v_localUv;
+out vec2 v_expandedUv;
 
 void main() {
   vec2 expandedSize = u_objSize + vec2(u_padPx * 2.0);
   v_localPx = a_unitPos * expandedSize;
   v_localUv = (v_localPx / max(vec2(1.0), u_objSize)) + vec2(0.5);
+  v_expandedUv = a_unitPos + vec2(0.5);
 
   // Convert local canvas coords (X right, Y down) to right-handed 3D local coords (X right, Y up, Z=0)
   vec4 localPos3D = vec4(v_localPx.x, -v_localPx.y, 0.0, 1.0);
@@ -134,6 +136,7 @@ precision highp float;
 
 in vec2 v_localPx;
 in vec2 v_localUv;
+in vec2 v_expandedUv;
 out vec4 outColor;
 
 uniform vec2 u_fboSize;
@@ -143,6 +146,20 @@ uniform mat3 u_viewModelDirMat;
 
 // Stencil mask-only mode: 1 = discard outside silhouette
 uniform int u_stencilMaskOnly;
+
+// Custom vector mask & trimmed stroke mode:
+// 0 = analytic SDF only
+// 1 = full custom Bezier / morphed silhouette (R=fill, G=SDF, B=trimmed stroke)
+// 2 = analytic SDF fill/glass + trimmed stroke from u_maskTex.b
+uniform int u_customMaskMode;
+uniform sampler2D u_maskTex;
+uniform float u_maskSdfRangePx;
+uniform vec2 u_maskTexelSize;
+
+// Rich foreground content overlay (Text / LaTeX Math / Code Block / 9-Type Charts)
+// Uploaded premultiplied for zero-halo linear filtering in 3D perspective
+uniform int u_overlayEnabled;
+uniform sampler2D u_overlayTex;
 
 // Shape primitive:
 // 0 = rect / roundedRect, 1 = ellipse, 2 = polygon, 3 = star, 4 = arrow, 5 = line
@@ -346,35 +363,74 @@ float hash12(vec2 p) {
 }
 
 void main() {
-  float dist = evalShapeSDF(v_localPx);
+  float dist = 0.0;
+  float aa = 1.0;
+  float fillMask = 0.0;
+  vec4 customMaskSample = vec4(0.0, 0.5, 0.0, 1.0);
 
-  if (u_stencilMaskOnly == 1) {
-    if (dist > 0.0) {
+  if (u_customMaskMode == 1) {
+    customMaskSample = texture(u_maskTex, clamp(v_expandedUv, 0.0, 1.0));
+    fillMask = customMaskSample.r;
+    dist = ((customMaskSample.g * 255.0 - 128.0) / 127.0) * max(1.0, u_maskSdfRangePx);
+
+    if (u_stencilMaskOnly == 1) {
+      if (fillMask < 0.5) {
+        discard;
+      }
+      outColor = vec4(1.0);
+      return;
+    }
+
+    if (fillMask <= 0.002 && (u_strokeEnabled == 0 || customMaskSample.b <= 0.002)) {
       discard;
     }
-    outColor = vec4(1.0);
-    return;
+  } else {
+    dist = evalShapeSDF(v_localPx);
+
+    if (u_stencilMaskOnly == 1) {
+      if (dist > 0.0) {
+        discard;
+      }
+      outColor = vec4(1.0);
+      return;
+    }
+
+    aa = max(0.55, min(3.5, fwidth(dist) * 0.75));
+    float strokeHalf = (u_strokeEnabled == 1) ? u_strokeWidth * 0.5 : 0.0;
+    float outerLimit = strokeHalf + max(1.25, aa + 0.5);
+    if (u_customMaskMode == 2) {
+      customMaskSample = texture(u_maskTex, clamp(v_expandedUv, 0.0, 1.0));
+      if (dist > outerLimit && customMaskSample.b <= 0.002) {
+        discard;
+      }
+    } else if (dist > outerLimit) {
+      discard;
+    }
+
+    fillMask = 1.0 - smoothstep(-aa, aa, dist);
   }
 
-  float aa = max(0.55, min(3.5, fwidth(dist) * 0.75));
-  float strokeHalf = (u_strokeEnabled == 1) ? u_strokeWidth * 0.5 : 0.0;
-  float outerLimit = strokeHalf + max(1.25, aa + 0.5);
-  if (dist > outerLimit) {
-    discard;
-  }
-
-  float fillMask = 1.0 - smoothstep(-aa, aa, dist);
   vec4 baseFill = evalBaseFill(v_localUv);
 
   vec3 compositedRgb = baseFill.rgb;
   float compositedAlpha = baseFill.a;
 
   if (u_glassEnabled == 1 && fillMask > 0.001) {
-    // Compute local analytic normal via central differences on SDF
-    float eps = 1.0;
-    float dx = evalShapeSDF(v_localPx + vec2(eps, 0.0)) - evalShapeSDF(v_localPx - vec2(eps, 0.0));
-    float dy = evalShapeSDF(v_localPx + vec2(0.0, eps)) - evalShapeSDF(v_localPx - vec2(0.0, eps));
-    vec2 localNormal = normalize(vec2(dx, dy) + vec2(1e-6));
+    vec2 localNormal;
+    if (u_customMaskMode == 1) {
+      vec2 stepUv = max(u_maskTexelSize * 1.5, vec2(0.0015));
+      float gx1 = texture(u_maskTex, clamp(v_expandedUv + vec2(stepUv.x, 0.0), 0.0, 1.0)).g;
+      float gx0 = texture(u_maskTex, clamp(v_expandedUv - vec2(stepUv.x, 0.0), 0.0, 1.0)).g;
+      float gy1 = texture(u_maskTex, clamp(v_expandedUv + vec2(0.0, stepUv.y), 0.0, 1.0)).g;
+      float gy0 = texture(u_maskTex, clamp(v_expandedUv - vec2(0.0, stepUv.y), 0.0, 1.0)).g;
+      localNormal = normalize(vec2(gx1 - gx0, gy1 - gy0) + vec2(1e-6));
+    } else {
+      // Compute local analytic normal via central differences on SDF
+      float eps = 1.0;
+      float dx = evalShapeSDF(v_localPx + vec2(eps, 0.0)) - evalShapeSDF(v_localPx - vec2(eps, 0.0));
+      float dy = evalShapeSDF(v_localPx + vec2(0.0, eps)) - evalShapeSDF(v_localPx - vec2(0.0, eps));
+      localNormal = normalize(vec2(dx, dy) + vec2(1e-6));
+    }
 
     // Transform outward normal through 3D View*Model into canvas screen space (X right, Y down)
     vec3 viewDir = u_viewModelDirMat * vec3(localNormal.x, -localNormal.y, 0.0);
@@ -438,10 +494,30 @@ void main() {
   vec3 finalRgb = compositedRgb;
   float finalAlpha = finalFillAlpha;
 
+  // Composite rich foreground content overlay (Text / LaTeX Math / Code / Chart) over card/Liquid Glass
+  if (u_overlayEnabled == 1 &&
+      v_localUv.x >= 0.0 && v_localUv.x <= 1.0 &&
+      v_localUv.y >= 0.0 && v_localUv.y <= 1.0) {
+    vec4 ov = texture(u_overlayTex, clamp(v_localUv, 0.0, 1.0));
+    float ovMask = fillMask * u_opacity;
+    vec3 ovPremul = ov.rgb * ovMask;
+    float ovA = ov.a * ovMask;
+    float outA = ovA + finalAlpha * (1.0 - ovA);
+    if (outA > 1e-5) {
+      finalRgb = (ovPremul + finalRgb * finalAlpha * (1.0 - ovA)) / outA;
+    }
+    finalAlpha = outA;
+  }
+
   if (u_strokeEnabled == 1 && u_strokeWidth > 0.0) {
-    float strokeDist = abs(dist) - u_strokeWidth * 0.5;
-    float strokeMask = (1.0 - smoothstep(-aa, aa, strokeDist)) * u_strokeColor.a * u_opacity;
-    // Composite stroke over fill
+    float strokeMask = 0.0;
+    if (u_customMaskMode == 1 || u_customMaskMode == 2) {
+      strokeMask = customMaskSample.b * u_strokeColor.a * u_opacity;
+    } else {
+      float strokeDist = abs(dist) - u_strokeWidth * 0.5;
+      strokeMask = (1.0 - smoothstep(-aa, aa, strokeDist)) * u_strokeColor.a * u_opacity;
+    }
+    // Composite stroke over fill + overlay
     float outA = strokeMask + finalAlpha * (1.0 - strokeMask);
     if (outA > 1e-5) {
       finalRgb = (u_strokeColor.rgb * strokeMask + finalRgb * finalAlpha * (1.0 - strokeMask)) / outA;

@@ -14,16 +14,24 @@ import {
   AnimationClip,
   AudioClip,
   BezierEasingSpec,
+  BezierPathData,
   CameraClip,
   CameraNode,
+  ChartKind,
+  ChartObject,
+  CodeObject,
   createAnimationClip,
   createAudioClip,
   createCameraClip,
+  createChartObject,
+  createCodeObject,
   createContainerObject,
   createDefaultProject,
   createId,
   createImageObject,
+  createMathObject,
   createShapeObject,
+  createTextObject,
   createTrack,
   FillSpec,
   GlassSpec,
@@ -31,16 +39,28 @@ import {
   KeyframeNode,
   MaterialPreset,
   MaterialSpec,
+  MathObject,
   ObjectClip,
   ProjectSettings,
   PropertyChannel,
   SceneObject,
+  ShapeObject,
   ShapePrimitive,
   SlivieProject,
   StrokeSpec,
+  TextObject,
   TimelineTrack,
   Transform3D,
 } from '@shared/schema/project';
+import {
+  BooleanOperation,
+  cloneBezierPath,
+  createMorphPresetPath,
+  MorphPresetKind,
+  performBooleanOperation,
+  primitiveToBezierPath,
+  resolveShapeBezierPath,
+} from '@renderer/engine/vector/VectorEngine';
 import {
   applyPresetToMaterial,
   BUILTIN_MATERIAL_PRESETS,
@@ -162,6 +182,171 @@ export interface ProjectStoreState {
     assetId: string,
     options?: { x?: number; y?: number; parentId?: string | null; trackId?: string },
   ) => string | null;
+  addText: (params?: {
+    content?: string;
+    x?: number;
+    y?: number;
+    width?: number;
+    height?: number;
+    fontSize?: number;
+    color?: string;
+    glassEnabled?: boolean;
+    name?: string;
+    parentId?: string | null;
+    trackId?: string;
+  }) => string;
+  addMath: (params?: {
+    latex?: string;
+    x?: number;
+    y?: number;
+    width?: number;
+    height?: number;
+    fontSize?: number;
+    color?: string;
+    glassEnabled?: boolean;
+    name?: string;
+    parentId?: string | null;
+    trackId?: string;
+  }) => string;
+  addCode: (params?: {
+    code?: string;
+    language?: string;
+    theme?: CodeObject['theme'];
+    x?: number;
+    y?: number;
+    width?: number;
+    height?: number;
+    glassEnabled?: boolean;
+    name?: string;
+    parentId?: string | null;
+    trackId?: string;
+  }) => string;
+  addChart: (params?: {
+    chartType?: ChartKind;
+    tableData?: Array<Array<string | number>>;
+    x?: number;
+    y?: number;
+    width?: number;
+    height?: number;
+    glassEnabled?: boolean;
+    name?: string;
+    parentId?: string | null;
+    trackId?: string;
+  }) => string;
+  updateTextProps: (
+    objectId: string,
+    patch: Partial<
+      Pick<
+        TextObject,
+        | 'content'
+        | 'fontFamily'
+        | 'fontSize'
+        | 'fontWeight'
+        | 'color'
+        | 'letterSpacing'
+        | 'lineHeight'
+        | 'textAlign'
+        | 'charAnimProgress'
+        | 'charStagger'
+        | 'charOffset'
+        | 'charScale'
+        | 'charRotate'
+        | 'charOpacity'
+        | 'typewriterProgress'
+        | 'typewriterCursor'
+        | 'countUpEnabled'
+        | 'countFrom'
+        | 'countTo'
+        | 'countProgress'
+        | 'decimals'
+        | 'prefix'
+        | 'suffix'
+        | 'textMorphEnabled'
+        | 'textMorphTarget'
+        | 'textMorphProgress'
+        | 'highlightLines'
+        | 'dimOpacity'
+        | 'dimBlur'
+        | 'cornerRadius'
+        | 'padding'
+      >
+    >,
+    transactionKey?: string,
+  ) => void;
+  updateMathProps: (
+    objectId: string,
+    patch: Partial<
+      Pick<
+        MathObject,
+        'latex' | 'color' | 'fontSize' | 'displayMode' | 'cornerRadius' | 'padding'
+      >
+    >,
+    transactionKey?: string,
+  ) => void;
+  updateCodeProps: (
+    objectId: string,
+    patch: Partial<
+      Pick<
+        CodeObject,
+        | 'code'
+        | 'language'
+        | 'theme'
+        | 'showLineNumbers'
+        | 'fontSize'
+        | 'highlightLines'
+        | 'dimOpacity'
+        | 'dimBlur'
+        | 'cornerRadius'
+        | 'padding'
+      >
+    >,
+    transactionKey?: string,
+  ) => void;
+  updateChartProps: (
+    objectId: string,
+    patch: Partial<
+      Pick<
+        ChartObject,
+        | 'chartType'
+        | 'tableData'
+        | 'palette'
+        | 'showLegend'
+        | 'showGrid'
+        | 'showValues'
+        | 'title'
+        | 'textColor'
+        | 'cornerRadius'
+        | 'revealProgress'
+        | 'elementStagger'
+        | 'revealStyle'
+      >
+    >,
+    transactionKey?: string,
+  ) => void;
+  convertShapeToBezier: (objectId: string) => boolean;
+  updateShapeBezierPath: (
+    objectId: string,
+    bezierPath: BezierPathData,
+    transactionKey?: string,
+  ) => void;
+  setShapeMorphTargetFromPreset: (
+    objectId: string,
+    preset: MorphPresetKind,
+  ) => boolean;
+  setShapeMorphTargetFromShape: (
+    objectId: string,
+    sourceShapeId: string,
+  ) => boolean;
+  clearShapeMorphTarget: (objectId: string) => void;
+  updateShapeMorphProgress: (
+    objectId: string,
+    progress: number,
+    transactionKey?: string,
+  ) => void;
+  applyBooleanMerge: (
+    objectIds: string[],
+    operation: BooleanOperation,
+  ) => string[];
   duplicateObjects: (objectIds: string[]) => string[];
   deleteObjects: (objectIds: string[]) => void;
   updateObjectMeta: (
@@ -834,6 +1019,444 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
     });
 
     return imgObj.id;
+  },
+
+  addText: (params = {}) => {
+    const state = get();
+    const parentId = params.parentId ?? null;
+    const obj = createTextObject({
+      ...params,
+      x:
+        params.x ?? (parentId ? 0 : state.project.settings.width * 0.5),
+      y:
+        params.y ?? (parentId ? 0 : state.project.settings.height * 0.5),
+      parentId,
+    });
+    const trackId =
+      params.trackId ?? state.project.tracks[0]?.id ?? 'trk_default';
+
+    get().mutateProject(`Add ${obj.name}`, (draft) => {
+      if (draft.tracks.length === 0) {
+        draft.tracks.push(createTrack({ id: trackId, name: 'Track 1' }));
+      }
+      draft.objects[obj.id] = obj;
+      const clipId = createId('clp');
+      draft.clips[clipId] = {
+        id: clipId,
+        kind: 'object',
+        trackId: draft.tracks.some((t) => t.id === trackId)
+          ? trackId
+          : draft.tracks[0].id,
+        objectId: obj.id,
+        startTime: 0,
+        duration: draft.settings.duration,
+      };
+    });
+
+    return obj.id;
+  },
+
+  addMath: (params = {}) => {
+    const state = get();
+    const parentId = params.parentId ?? null;
+    const obj = createMathObject({
+      ...params,
+      x:
+        params.x ?? (parentId ? 0 : state.project.settings.width * 0.5),
+      y:
+        params.y ?? (parentId ? 0 : state.project.settings.height * 0.5),
+      parentId,
+    });
+    const trackId =
+      params.trackId ?? state.project.tracks[0]?.id ?? 'trk_default';
+
+    get().mutateProject(`Add ${obj.name}`, (draft) => {
+      if (draft.tracks.length === 0) {
+        draft.tracks.push(createTrack({ id: trackId, name: 'Track 1' }));
+      }
+      draft.objects[obj.id] = obj;
+      const clipId = createId('clp');
+      draft.clips[clipId] = {
+        id: clipId,
+        kind: 'object',
+        trackId: draft.tracks.some((t) => t.id === trackId)
+          ? trackId
+          : draft.tracks[0].id,
+        objectId: obj.id,
+        startTime: 0,
+        duration: draft.settings.duration,
+      };
+    });
+
+    return obj.id;
+  },
+
+  addCode: (params = {}) => {
+    const state = get();
+    const parentId = params.parentId ?? null;
+    const obj = createCodeObject({
+      ...params,
+      x:
+        params.x ?? (parentId ? 0 : state.project.settings.width * 0.5),
+      y:
+        params.y ?? (parentId ? 0 : state.project.settings.height * 0.5),
+      parentId,
+    });
+    const trackId =
+      params.trackId ?? state.project.tracks[0]?.id ?? 'trk_default';
+
+    get().mutateProject(`Add ${obj.name}`, (draft) => {
+      if (draft.tracks.length === 0) {
+        draft.tracks.push(createTrack({ id: trackId, name: 'Track 1' }));
+      }
+      draft.objects[obj.id] = obj;
+      const clipId = createId('clp');
+      draft.clips[clipId] = {
+        id: clipId,
+        kind: 'object',
+        trackId: draft.tracks.some((t) => t.id === trackId)
+          ? trackId
+          : draft.tracks[0].id,
+        objectId: obj.id,
+        startTime: 0,
+        duration: draft.settings.duration,
+      };
+    });
+
+    return obj.id;
+  },
+
+  addChart: (params = {}) => {
+    const state = get();
+    const parentId = params.parentId ?? null;
+    const obj = createChartObject({
+      ...params,
+      x:
+        params.x ?? (parentId ? 0 : state.project.settings.width * 0.5),
+      y:
+        params.y ?? (parentId ? 0 : state.project.settings.height * 0.5),
+      parentId,
+    });
+    const trackId =
+      params.trackId ?? state.project.tracks[0]?.id ?? 'trk_default';
+
+    get().mutateProject(`Add ${obj.name}`, (draft) => {
+      if (draft.tracks.length === 0) {
+        draft.tracks.push(createTrack({ id: trackId, name: 'Track 1' }));
+      }
+      draft.objects[obj.id] = obj;
+      const clipId = createId('clp');
+      draft.clips[clipId] = {
+        id: clipId,
+        kind: 'object',
+        trackId: draft.tracks.some((t) => t.id === trackId)
+          ? trackId
+          : draft.tracks[0].id,
+        objectId: obj.id,
+        startTime: 0,
+        duration: draft.settings.duration,
+      };
+    });
+
+    return obj.id;
+  },
+
+  updateTextProps: (objectId, patch, txKey) => {
+    get().mutateProject(
+      'Update Text Properties',
+      (draft) => {
+        const obj = draft.objects[objectId];
+        if (!obj || obj.type !== 'text') return;
+        if (patch.charOffset) {
+          obj.charOffset = { ...obj.charOffset, ...patch.charOffset };
+        }
+        const { charOffset: _ignoredOffset, ...rest } = patch;
+        Object.assign(obj, rest);
+        obj.fontSize = Math.max(8, Math.min(400, obj.fontSize));
+        obj.lineHeight = Math.max(0.8, Math.min(3.5, obj.lineHeight));
+        obj.charAnimProgress = Math.max(0, Math.min(1, obj.charAnimProgress));
+        obj.charStagger = Math.max(0, Math.min(0.92, obj.charStagger));
+        obj.charOpacity = Math.max(0, Math.min(1, obj.charOpacity));
+        obj.typewriterProgress = Math.max(0, Math.min(1, obj.typewriterProgress));
+        obj.countProgress = Math.max(0, Math.min(1, obj.countProgress));
+        obj.dimOpacity = Math.max(0, Math.min(1, obj.dimOpacity));
+        obj.dimBlur = Math.max(0, Math.min(32, obj.dimBlur));
+        if (obj.textMorphProgress !== undefined) {
+          obj.textMorphProgress = Math.max(0, Math.min(1, obj.textMorphProgress));
+        }
+      },
+      txKey,
+    );
+  },
+
+  updateMathProps: (objectId, patch, txKey) => {
+    get().mutateProject(
+      'Update Math Properties',
+      (draft) => {
+        const obj = draft.objects[objectId];
+        if (!obj || obj.type !== 'math') return;
+        Object.assign(obj, patch);
+        obj.fontSize = Math.max(12, Math.min(400, obj.fontSize));
+      },
+      txKey,
+    );
+  },
+
+  updateCodeProps: (objectId, patch, txKey) => {
+    get().mutateProject(
+      'Update Code Block Properties',
+      (draft) => {
+        const obj = draft.objects[objectId];
+        if (!obj || obj.type !== 'code') return;
+        Object.assign(obj, patch);
+        obj.fontSize = Math.max(9, Math.min(120, obj.fontSize));
+        obj.dimOpacity = Math.max(0, Math.min(1, obj.dimOpacity));
+        obj.dimBlur = Math.max(0, Math.min(32, obj.dimBlur));
+        if (patch.theme !== undefined && obj.material.fill.type === 'solid') {
+          const themeBg: Record<CodeObject['theme'], string> = {
+            'dark-plus': '#1e1e1e',
+            'github-light': '#f8fafc',
+            monokai: '#272822',
+            nord: '#2e3440',
+            dracula: '#282a36',
+          };
+          obj.material.fill.color = themeBg[patch.theme];
+        }
+      },
+      txKey,
+    );
+  },
+
+  updateChartProps: (objectId, patch, txKey) => {
+    get().mutateProject(
+      'Update Chart Properties',
+      (draft) => {
+        const obj = draft.objects[objectId];
+        if (!obj || obj.type !== 'chart') return;
+        if (patch.tableData !== undefined) {
+          obj.tableData = structuredClone(patch.tableData);
+        }
+        if (patch.palette !== undefined) {
+          obj.palette = [...patch.palette];
+        }
+        const { tableData: _td, palette: _pal, ...rest } = patch;
+        Object.assign(obj, rest);
+        obj.revealProgress = Math.max(0, Math.min(1, obj.revealProgress));
+        obj.elementStagger = Math.max(0, Math.min(0.9, obj.elementStagger));
+      },
+      txKey,
+    );
+  },
+
+  convertShapeToBezier: (objectId) => {
+    const state = get();
+    const obj = state.project.objects[objectId];
+    if (!obj || obj.type !== 'shape') return false;
+    if (obj.primitive === 'custom' && obj.bezierPath && obj.bezierPath.vertices.length >= 2) {
+      return true;
+    }
+    const bezier = resolveShapeBezierPath(obj);
+    get().mutateProject('Convert Shape to Editable Bezier Path', (draft) => {
+      const target = draft.objects[objectId];
+      if (!target || target.type !== 'shape') return;
+      target.primitive = 'custom';
+      target.bezierPath = cloneBezierPath(bezier);
+    });
+    return true;
+  },
+
+  updateShapeBezierPath: (objectId, bezierPath, txKey) => {
+    get().mutateProject(
+      'Edit Vector Path',
+      (draft) => {
+        const obj = draft.objects[objectId];
+        if (!obj || obj.type !== 'shape') return;
+        obj.primitive = 'custom';
+        obj.bezierPath = cloneBezierPath(bezierPath);
+      },
+      txKey,
+    );
+  },
+
+  setShapeMorphTargetFromPreset: (objectId, preset) => {
+    const state = get();
+    const obj = state.project.objects[objectId];
+    if (!obj || obj.type !== 'shape') return false;
+    const targetPath = createMorphPresetPath(
+      preset,
+      obj.transform.width,
+      obj.transform.height,
+    );
+    get().mutateProject(`Set Morph Target (${preset})`, (draft) => {
+      const s = draft.objects[objectId];
+      if (!s || s.type !== 'shape') return;
+      if (!s.bezierPath) {
+        s.bezierPath = primitiveToBezierPath({
+          primitive: s.primitive,
+          width: s.transform.width,
+          height: s.transform.height,
+          cornerRadius: s.cornerRadius,
+          sides: s.sides,
+          innerRadius: s.innerRadius,
+        });
+      }
+      s.morphTargetPath = targetPath;
+    });
+    return true;
+  },
+
+  setShapeMorphTargetFromShape: (objectId, sourceShapeId) => {
+    const state = get();
+    const obj = state.project.objects[objectId];
+    const src = state.project.objects[sourceShapeId];
+    if (!obj || obj.type !== 'shape' || !src || src.type !== 'shape') {
+      return false;
+    }
+    const targetPath = resolveShapeBezierPath(src);
+    get().mutateProject(`Set Morph Target from ${src.name}`, (draft) => {
+      const s = draft.objects[objectId];
+      if (!s || s.type !== 'shape') return;
+      if (!s.bezierPath) {
+        s.bezierPath = primitiveToBezierPath({
+          primitive: s.primitive,
+          width: s.transform.width,
+          height: s.transform.height,
+          cornerRadius: s.cornerRadius,
+          sides: s.sides,
+          innerRadius: s.innerRadius,
+        });
+      }
+      s.morphTargetPath = cloneBezierPath(targetPath);
+    });
+    return true;
+  },
+
+  clearShapeMorphTarget: (objectId) => {
+    get().mutateProject('Clear Morph Target', (draft) => {
+      const s = draft.objects[objectId];
+      if (!s || s.type !== 'shape') return;
+      delete s.morphTargetPath;
+      s.morphProgress = 0;
+    });
+  },
+
+  updateShapeMorphProgress: (objectId, progress, txKey) => {
+    get().mutateProject(
+      'Update Path Morph Progress',
+      (draft) => {
+        const s = draft.objects[objectId];
+        if (!s || s.type !== 'shape') return;
+        s.morphProgress = Math.max(0, Math.min(1, progress));
+      },
+      txKey,
+    );
+  },
+
+  applyBooleanMerge: (objectIds, operation) => {
+    const state = get();
+    const shapes: ShapeObject[] = [];
+    for (const id of objectIds) {
+      const o = state.project.objects[id];
+      if (o && o.type === 'shape') {
+        shapes.push(o);
+      }
+    }
+    if (shapes.length < 2) return [];
+
+    const results = performBooleanOperation(
+      shapes,
+      state.project.objects,
+      operation,
+    );
+    if (results.length === 0) return [];
+
+    const primary = shapes[0];
+    const sourceIdSet = new Set(shapes.map((s) => s.id));
+    const opLabels: Record<BooleanOperation, string> = {
+      unite: 'Union',
+      subtract: 'Subtract',
+      intersect: 'Intersect',
+      exclude: 'Exclude',
+      fragment: 'Fragment',
+    };
+    const createdIds: string[] = [];
+
+    get().mutateProject(`Boolean ${opLabels[operation]}`, (draft) => {
+      const primaryClip = Object.values(draft.clips).find(
+        (c) => c.kind === 'object' && c.objectId === primary.id,
+      );
+      const trackId =
+        primaryClip?.trackId ?? draft.tracks[0]?.id ?? 'trk_1';
+      const startTime = primaryClip?.startTime ?? 0;
+      const duration = primaryClip?.duration ?? draft.settings.duration;
+
+      results.forEach((piece, idx) => {
+        const newId = createId('obj');
+        const newShape: ShapeObject = {
+          ...structuredClone(primary),
+          id: newId,
+          name:
+            results.length > 1
+              ? `${opLabels[operation]} Piece ${idx + 1}`
+              : `${primary.name} (${opLabels[operation]})`,
+          primitive: 'custom',
+          parentId: null,
+          bezierPath: cloneBezierPath(piece.bezierPath),
+          morphTargetPath: undefined,
+          morphProgress: 0,
+          transform: {
+            ...primary.transform,
+            x: piece.x,
+            y: piece.y,
+            rx: 0,
+            ry: 0,
+            rz: 0,
+            scaleX: 1,
+            scaleY: 1,
+            scaleZ: 1,
+            anchorX: 0.5,
+            anchorY: 0.5,
+            width: Math.max(2, piece.width),
+            height: Math.max(2, piece.height),
+          },
+        };
+        draft.objects[newId] = newShape;
+        createdIds.push(newId);
+
+        const clipId = createId('clp');
+        draft.clips[clipId] = {
+          id: clipId,
+          kind: 'object',
+          trackId,
+          objectId: newId,
+          startTime,
+          duration,
+        };
+      });
+
+      // Remove consumed source shapes & their object clips; remap animation targets if single merged result
+      for (const sid of sourceIdSet) {
+        delete draft.objects[sid];
+      }
+      for (const [cid, clip] of Object.entries(draft.clips)) {
+        if (clip.kind === 'object' && sourceIdSet.has(clip.objectId)) {
+          delete draft.clips[cid];
+        } else if (clip.kind === 'animation') {
+          const hadTarget = clip.targetObjectIds.some((t) => sourceIdSet.has(t));
+          if (hadTarget) {
+            const remaining = clip.targetObjectIds.filter(
+              (t) => !sourceIdSet.has(t),
+            );
+            if (createdIds.length === 1) {
+              remaining.push(createdIds[0]);
+            }
+            clip.targetObjectIds = remaining;
+          }
+        }
+      }
+    });
+
+    return createdIds;
   },
 
   duplicateObjects: (objectIds) => {
@@ -1856,7 +2479,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
           rx: 0,
           ry: 0,
           rz: 0,
-          fov: 53.13010235,
+          fov: 56.738092586557165,
           near: 10,
           far: 10000,
         };

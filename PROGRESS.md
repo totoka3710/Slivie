@@ -109,3 +109,28 @@
    - JSON プリセット共有（イージング／Liquid Glass／アニメーション構成）と外部拡張スクリプトシステム（`@slivie-script` パーサ・サンドボックス実行器・インスペクタ自動 UI 生成・サンプルスクリプト同梱）の実装
 3. **Phase 4 完了ゲートの検証とセーブポイント作成**
    - 全オブジェクト種別の作成・キーフレーム・Undo/Redo・`.slv`/`.slvz` 往復テスト、図形結合／モーフィング／スクリプト自動 UI 生成テスト、および既存 Phase 1〜3 全テストの PASS を確認後、`PROGRESS.md` を更新し `git tag phase-4-done` を作成する。
+
+---
+
+# Phase 4A 完了報告（ベクター演算・テキスト・数式・コード・グラフ）
+
+**ステータス**：完了（`phase-4a-done` タグ）。`npm run build` / `npm run test:unit`（7 ファイル・32 テスト）/ `npm run test:e2e`（Phase 1〜4A 全 12 シナリオ）すべて PASS。
+
+## 新規・主要モジュール
+- `src/renderer/engine/vector/VectorEngine.ts`：ベジェ頂点編集、Paper.js ヘッドレスによる図形結合全5種（unite / subtract / intersect / exclude / fragment）、弧長ベースの線トリミング（`trimStart` / `trimEnd` / `trimOffset`）、頂点パスモーフィング、`resolveShapeBezierPath`。
+- `src/renderer/engine/vector/VectorShapeRasterizer.ts`：カスタム／モーフ／トリム線を RGBA マスク（R=塗り, G=SDF, B=トリム線）へラスタライズ。
+- `src/renderer/engine/webgl/ProceduralTextureCache.ts`：ベクターマスクおよびテキスト／数式／コード／グラフのオーバーレイテクスチャ GPU キャッシュ。
+- `src/renderer/engine/webgl/renderers/`：`TextRenderer`（1文字アニメ・タイピング・カウントアップ・行ハイライト）、`MathLatexRenderer`（オフライン MathJax）、`CodeBlockRenderer`（Prism、`prismInit.ts`）、`ChartRenderer`（全9種）。
+- UI：`VectorVertexOverlay.tsx`（オンキャンバス頂点／ハンドル編集）、`Phase4AInspectorSections.tsx`（テキスト・数式・コード・グラフ用インスペクタとミニ表エディタ）。
+- スキーマ拡張：`src/shared/schema/project.ts`（text / math / code / chart、トリム線、モーフ関連）。
+- テスト：`tests/unit/phase4aVectorTextMathCodeCharts.test.ts`、`tests/e2e/phase4aVectorTextMathCodeCharts.spec.ts`。
+
+## 仕上げ時に修正した根本原因（2件）
+1. **レンダラー起動時クラッシュ**（`ReferenceError: require is not defined`）：`mathjax-full` の `components/version.js` が `PACKAGE_VERSION` 未定義時に `eval("require")` へフォールバックするため。`electron.vite.config.ts` の renderer に `define: { PACKAGE_VERSION: <mathjax-full の version> }` を追加して解消。
+2. **デフォルトカメラ FOV の不一致**：設計（`fov = 2·atan((H/2)/1000)`）に反し `53.13010235°`（= `2·atan(0.5)`）になっており、`Z=0` 上のオブジェクトが 1.08 倍に描画されていた。`56.738092586557165°` に修正（`projectStore.ts` と `project.ts` の2箇所）。これによりピクセル厳密一致（トリム線・パンチ穴の GPU ピクセル検証）が成立。
+
+## Phase 4B への申し送り
+- 残タスク：画像色調／クロマキー／トリミング、動画（MP4/WebM テクスチャ同期）、3D モデル（`.glb`/`.gltf`）、JSON プリセット共有、`@slivie-script` 外部スクリプト（パーサ・サンドボックス・インスペクタ自動 UI・`resources/sample_scripts/`）。
+- **E2E は Electron GUI を起動するため、サンドボックス外で実行する必要がある**（サンドボックス内では `Process failed to launch!`）。
+- 本番バンドルは約 5.2 MB（MathJax・Paper.js・Prism 同梱）。必要なら動的 import でコード分割を検討。
+- 既知の未解決バグ：なし。

@@ -27,6 +27,13 @@ import {
   ANIMATABLE_PROPERTIES,
   evaluateProjectAtState,
 } from '@renderer/engine/evaluator/TimelineEvaluator';
+import {
+  ChartAdvancedSection,
+  CodeAdvancedSection,
+  MathAdvancedSection,
+  TextAdvancedSection,
+  VectorShapeAdvancedSection,
+} from './Phase4AInspectorSections';
 
 export interface InspectorPaneProps {
   isFloatingWindow?: boolean;
@@ -2375,6 +2382,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                           <option value="star">Star</option>
                           <option value="arrow">Arrow</option>
                           <option value="line">Line</option>
+                          <option value="custom">Custom Bezier Path</option>
                         </>
                       )}
                     </select>
@@ -2443,6 +2451,56 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                 </div>
               </div>
             )}
+
+            {/* Phase 4A Vector Editing, 5 Boolean Merge Ops & Path Morphing */}
+            {selectedObj.type === 'shape' &&
+              evaluatedObj &&
+              evaluatedObj.type === 'shape' && (
+                <VectorShapeAdvancedSection
+                  selectedObj={selectedObj}
+                  evaluatedObj={evaluatedObj}
+                  selectedObjectIds={selectedObjectIds}
+                  allObjects={project.objects}
+                  currentTime={currentTime}
+                />
+              )}
+
+            {/* Phase 4A Text, LaTeX Math, Code Block & 9-Type Charts */}
+            {selectedObj.type === 'text' &&
+              evaluatedObj &&
+              evaluatedObj.type === 'text' && (
+                <TextAdvancedSection
+                  selectedObj={selectedObj}
+                  evaluatedObj={evaluatedObj}
+                />
+              )}
+
+            {selectedObj.type === 'math' &&
+              evaluatedObj &&
+              evaluatedObj.type === 'math' && (
+                <MathAdvancedSection
+                  selectedObj={selectedObj}
+                  evaluatedObj={evaluatedObj}
+                />
+              )}
+
+            {selectedObj.type === 'code' &&
+              evaluatedObj &&
+              evaluatedObj.type === 'code' && (
+                <CodeAdvancedSection
+                  selectedObj={selectedObj}
+                  evaluatedObj={evaluatedObj}
+                />
+              )}
+
+            {selectedObj.type === 'chart' &&
+              evaluatedObj &&
+              evaluatedObj.type === 'chart' && (
+                <ChartAdvancedSection
+                  selectedObj={selectedObj}
+                  evaluatedObj={evaluatedObj}
+                />
+              )}
 
             {/* Image Grading & Media Offline Section */}
             {selectedObj.type === 'image' && (
@@ -2761,40 +2819,111 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                 </label>
 
                 {selectedObj.material.stroke.enabled && (
-                  <div className="slv-row">
-                    <input
-                      type="color"
-                      value={selectedObj.material.stroke.color}
-                      onChange={(e) =>
-                        useProjectStore
-                          .getState()
-                          .updateObjectMaterial(
-                            selectedObj.id,
-                            { stroke: { color: e.target.value } },
-                            'stroke_col',
-                          )
-                      }
-                    />
-                    <div style={{ flex: 1 }}>
-                      <ScrubNumberInput
-                        label="Width"
-                        value={selectedObj.material.stroke.width}
-                        min={0.5}
-                        max={60}
-                        step={0.5}
-                        unit="px"
-                        onChange={(width, tx) =>
+                  <>
+                    <div className="slv-row">
+                      <input
+                        type="color"
+                        value={selectedObj.material.stroke.color}
+                        onChange={(e) =>
                           useProjectStore
                             .getState()
                             .updateObjectMaterial(
                               selectedObj.id,
-                              { stroke: { width } },
-                              tx,
+                              { stroke: { color: e.target.value } },
+                              'stroke_col',
                             )
                         }
+                        data-testid="input-stroke-color"
                       />
+                      <div style={{ flex: 1 }}>
+                        <ScrubNumberInput
+                          label="Width"
+                          value={selectedObj.material.stroke.width}
+                          min={0.5}
+                          max={60}
+                          step={0.5}
+                          unit="px"
+                          onChange={(width, tx) =>
+                            useProjectStore
+                              .getState()
+                              .updateObjectMaterial(
+                                selectedObj.id,
+                                { stroke: { width } },
+                                tx,
+                              )
+                          }
+                          testId="scrub-stroke-width"
+                        />
+                      </div>
                     </div>
-                  </div>
+                    {selectedObj.type === 'shape' && evaluatedObj && (
+                      <div className="slv-grid-3">
+                        <ScrubNumberInput
+                          label="Start"
+                          value={Math.round(
+                            evaluatedObj.material.stroke.trimStart * 100,
+                          )}
+                          min={0}
+                          max={100}
+                          step={1}
+                          decimals={0}
+                          unit="%"
+                          onChange={(pct, tx) =>
+                            useProjectStore
+                              .getState()
+                              .updateObjectMaterial(
+                                selectedObj.id,
+                                { stroke: { trimStart: pct / 100 } },
+                                tx,
+                              )
+                          }
+                          testId="scrub-stroke-trim-start"
+                        />
+                        <ScrubNumberInput
+                          label="End"
+                          value={Math.round(
+                            evaluatedObj.material.stroke.trimEnd * 100,
+                          )}
+                          min={0}
+                          max={100}
+                          step={1}
+                          decimals={0}
+                          unit="%"
+                          onChange={(pct, tx) =>
+                            useProjectStore
+                              .getState()
+                              .updateObjectMaterial(
+                                selectedObj.id,
+                                { stroke: { trimEnd: pct / 100 } },
+                                tx,
+                              )
+                          }
+                          testId="scrub-stroke-trim-end"
+                        />
+                        <ScrubNumberInput
+                          label="Off"
+                          value={Math.round(
+                            evaluatedObj.material.stroke.trimOffset * 100,
+                          )}
+                          min={-400}
+                          max={400}
+                          step={1}
+                          decimals={0}
+                          unit="%"
+                          onChange={(pct, tx) =>
+                            useProjectStore
+                              .getState()
+                              .updateObjectMaterial(
+                                selectedObj.id,
+                                { stroke: { trimOffset: pct / 100 } },
+                                tx,
+                              )
+                          }
+                          testId="scrub-stroke-trim-offset"
+                        />
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             </div>

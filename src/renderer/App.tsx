@@ -175,6 +175,14 @@ export const App: React.FC = () => {
         return;
       }
 
+      if (e.key === 'Escape') {
+        const uState = useUIStore.getState();
+        if (uState.vertexEditObjectId) {
+          uState.setVertexEditObjectId(null);
+          return;
+        }
+      }
+
       if (e.key.toLowerCase() === 'v') {
         useUIStore.getState().setActiveTool('select');
       } else if (e.key.toLowerCase() === 'h') {

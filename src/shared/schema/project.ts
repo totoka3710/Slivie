@@ -96,9 +96,16 @@ export interface BezierVertex {
   outY: number;
 }
 
+export interface BezierSubpath {
+  closed: boolean;
+  vertices: BezierVertex[];
+}
+
 export interface BezierPathData {
   closed: boolean;
   vertices: BezierVertex[];
+  /** Additional contour subpaths (e.g. holes from Subtract / Exclude boolean operations) */
+  subpaths?: BezierSubpath[];
 }
 
 export interface AppliedScriptEffect {
@@ -199,6 +206,7 @@ export interface TextObject extends BaseSceneObject {
   charRotate: number;
   charOpacity: number;
   typewriterProgress: number;
+  typewriterCursor?: boolean;
   countUpEnabled: boolean;
   countFrom: number;
   countTo: number;
@@ -206,9 +214,14 @@ export interface TextObject extends BaseSceneObject {
   decimals: number;
   prefix: string;
   suffix: string;
+  textMorphEnabled?: boolean;
+  textMorphTarget?: string;
+  textMorphProgress?: number;
   highlightLines: string;
   dimOpacity: number;
   dimBlur: number;
+  cornerRadius?: number;
+  padding?: number;
 }
 
 export interface MathObject extends BaseSceneObject {
@@ -217,6 +230,8 @@ export interface MathObject extends BaseSceneObject {
   color: string;
   fontSize: number;
   displayMode: boolean;
+  cornerRadius?: number;
+  padding?: number;
 }
 
 export interface CodeObject extends BaseSceneObject {
@@ -229,6 +244,8 @@ export interface CodeObject extends BaseSceneObject {
   highlightLines: string;
   dimOpacity: number;
   dimBlur: number;
+  cornerRadius?: number;
+  padding?: number;
 }
 
 export type ChartKind =
@@ -249,6 +266,10 @@ export interface ChartObject extends BaseSceneObject {
   palette: string[];
   showLegend: boolean;
   showGrid: boolean;
+  showValues?: boolean;
+  title?: string;
+  textColor?: string;
+  cornerRadius?: number;
   revealProgress: number;
   elementStagger: number;
   revealStyle: 'grow' | 'fade' | 'sweep';
@@ -883,6 +904,327 @@ export function createImageObject(params: {
   };
 }
 
+export function createTextObject(params: {
+  id?: string;
+  name?: string;
+  content?: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  fontSize?: number;
+  color?: string;
+  glassEnabled?: boolean;
+  parentId?: string | null;
+} = {}): TextObject {
+  const id = params.id ?? createId('txt');
+  const glassEnabled = params.glassEnabled ?? false;
+  const mat = createDefaultMaterial('#0f172a', glassEnabled ? 0.25 : 0, glassEnabled);
+  if (!glassEnabled) {
+    mat.fill = { type: 'none' };
+  }
+  return {
+    id,
+    name: params.name ?? 'Text Layer',
+    type: 'text',
+    content: params.content ?? 'Slivie Motion Typography\nKinetic Line Highlight',
+    fontFamily: 'Segoe UI, system-ui, sans-serif',
+    fontSize: params.fontSize ?? 52,
+    fontWeight: 700,
+    color: params.color ?? '#f8fafc',
+    letterSpacing: 0,
+    lineHeight: 1.35,
+    textAlign: 'center',
+    charAnimProgress: 1,
+    charStagger: 0.35,
+    charOffset: { x: 0, y: 28, z: 0 },
+    charScale: 1,
+    charRotate: 0,
+    charOpacity: 0,
+    typewriterProgress: 1,
+    typewriterCursor: true,
+    countUpEnabled: false,
+    countFrom: 0,
+    countTo: 100,
+    countProgress: 1,
+    decimals: 0,
+    prefix: '',
+    suffix: '%',
+    textMorphEnabled: false,
+    textMorphTarget: 'Next Milestone Ready',
+    textMorphProgress: 0,
+    highlightLines: '',
+    dimOpacity: 0.25,
+    dimBlur: 4,
+    cornerRadius: 20,
+    padding: 24,
+    parentId: params.parentId ?? null,
+    space: 'world',
+    visible: true,
+    locked: false,
+    clipContent: false,
+    render3d: {
+      backfaceMode: 'mirror',
+      autoFlipCoplanarOrder: true,
+    },
+    transform: createDefaultTransform({
+      x: params.x ?? 960,
+      y: params.y ?? 540,
+      width: params.width ?? 760,
+      height: params.height ?? 240,
+    }),
+    material: mat,
+    scriptEffects: [],
+  };
+}
+
+export function createMathObject(params: {
+  id?: string;
+  name?: string;
+  latex?: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  fontSize?: number;
+  color?: string;
+  glassEnabled?: boolean;
+  parentId?: string | null;
+} = {}): MathObject {
+  const id = params.id ?? createId('mth');
+  const glassEnabled = params.glassEnabled ?? false;
+  const mat = createDefaultMaterial('#0f172a', glassEnabled ? 0.25 : 0, glassEnabled);
+  if (!glassEnabled) {
+    mat.fill = { type: 'none' };
+  }
+  return {
+    id,
+    name: params.name ?? 'LaTeX Equation',
+    type: 'math',
+    latex:
+      params.latex ??
+      '\\int_{-\\infty}^{\\infty} e^{-x^2}\\,dx = \\sqrt{\\pi}',
+    color: params.color ?? '#f8fafc',
+    fontSize: params.fontSize ?? 54,
+    displayMode: true,
+    cornerRadius: 20,
+    padding: 24,
+    parentId: params.parentId ?? null,
+    space: 'world',
+    visible: true,
+    locked: false,
+    clipContent: false,
+    render3d: {
+      backfaceMode: 'mirror',
+      autoFlipCoplanarOrder: true,
+    },
+    transform: createDefaultTransform({
+      x: params.x ?? 960,
+      y: params.y ?? 540,
+      width: params.width ?? 680,
+      height: params.height ?? 220,
+    }),
+    material: mat,
+    scriptEffects: [],
+  };
+}
+
+export function createCodeObject(params: {
+  id?: string;
+  name?: string;
+  code?: string;
+  language?: string;
+  theme?: CodeObject['theme'];
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  glassEnabled?: boolean;
+  parentId?: string | null;
+} = {}): CodeObject {
+  const id = params.id ?? createId('cod');
+  const theme = params.theme ?? 'dark-plus';
+  const glassEnabled = params.glassEnabled ?? false;
+  const defaultBg = theme === 'github-light' ? '#f8fafc' : '#111827';
+  const mat = createDefaultMaterial(
+    defaultBg,
+    glassEnabled ? 0.45 : 0.94,
+    glassEnabled,
+  );
+  mat.stroke = {
+    enabled: true,
+    color: theme === 'github-light' ? '#cbd5e1' : '#334155',
+    width: 2,
+    trimStart: 0,
+    trimEnd: 1,
+    trimOffset: 0,
+  };
+  return {
+    id,
+    name: params.name ?? 'Code Block',
+    type: 'code',
+    code:
+      params.code ??
+      `function evaluateScene(time: number) {\n  const ease = 1 - Math.pow(1 - time, 3);\n  const scale = 1.0 + ease * 0.25;\n  return { ease, scale };\n}`,
+    language: params.language ?? 'typescript',
+    theme,
+    showLineNumbers: true,
+    fontSize: 24,
+    highlightLines: '',
+    dimOpacity: 0.28,
+    dimBlur: 3.5,
+    cornerRadius: 18,
+    padding: 24,
+    parentId: params.parentId ?? null,
+    space: 'world',
+    visible: true,
+    locked: false,
+    clipContent: false,
+    render3d: {
+      backfaceMode: 'mirror',
+      autoFlipCoplanarOrder: true,
+    },
+    transform: createDefaultTransform({
+      x: params.x ?? 960,
+      y: params.y ?? 540,
+      width: params.width ?? 780,
+      height: params.height ?? 320,
+    }),
+    material: mat,
+    scriptEffects: [],
+  };
+}
+
+export const DEFAULT_CHART_PALETTE = [
+  '#38bdf8',
+  '#a78bfa',
+  '#fb7185',
+  '#34d399',
+  '#fbbf24',
+  '#f97316',
+  '#22d3ee',
+];
+
+export function getDefaultChartTableData(
+  chartType: ChartKind,
+): Array<Array<string | number>> {
+  switch (chartType) {
+    case 'pie':
+      return [
+        ['Segment', 'Share'],
+        ['WebGL2 GPU', 42],
+        ['Motion UI', 28],
+        ['Vector Engine', 18],
+        ['Audio Sync', 12],
+      ];
+    case 'band':
+      return [
+        ['Survey', 'Strongly Agree', 'Agree', 'Neutral', 'Disagree'],
+        ['2025 Q4', 34, 41, 16, 9],
+        ['2026 Q1', 46, 35, 13, 6],
+        ['2026 Q2', 54, 30, 11, 5],
+      ];
+    case 'boxplot':
+      return [
+        ['Metric', 'CPU', 'WebGL2', 'Shader'],
+        ['Sample 1', 12, 24, 30],
+        ['Sample 2', 18, 29, 34],
+        ['Sample 3', 21, 35, 42],
+        ['Sample 4', 25, 39, 48],
+        ['Sample 5', 31, 44, 55],
+        ['Sample 6', 44, 52, 62],
+        ['Sample 7', 15, 27, 82],
+      ];
+    case 'scatter':
+      return [
+        ['X', 'Series A', 'Series B'],
+        [10, 22, 14],
+        [24, 38, 28],
+        [36, 45, 40],
+        [52, 61, 47],
+        [68, 72, 66],
+        [84, 88, 79],
+      ];
+    case 'bar_stacked':
+    case 'bar_stacked_100':
+    case 'line':
+    case 'bar_horizontal':
+    case 'bar_vertical':
+    default:
+      return [
+        ['Quarter', 'Desktop', 'Cloud', 'Mobile'],
+        ['Q1', 45, 32, 24],
+        ['Q2', 62, 48, 35],
+        ['Q3', 78, 56, 44],
+        ['Q4', 94, 71, 58],
+      ];
+  }
+}
+
+export function createChartObject(params: {
+  id?: string;
+  name?: string;
+  chartType?: ChartKind;
+  tableData?: Array<Array<string | number>>;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  glassEnabled?: boolean;
+  parentId?: string | null;
+} = {}): ChartObject {
+  const id = params.id ?? createId('cht');
+  const chartType = params.chartType ?? 'bar_vertical';
+  const glassEnabled = params.glassEnabled ?? false;
+  const mat = createDefaultMaterial(
+    '#0f172a',
+    glassEnabled ? 0.35 : 0.88,
+    glassEnabled,
+  );
+  mat.stroke = {
+    enabled: true,
+    color: '#334155',
+    width: 2,
+    trimStart: 0,
+    trimEnd: 1,
+    trimOffset: 0,
+  };
+  return {
+    id,
+    name: params.name ?? `Chart (${chartType})`,
+    type: 'chart',
+    chartType,
+    tableData: params.tableData ?? getDefaultChartTableData(chartType),
+    palette: [...DEFAULT_CHART_PALETTE],
+    showLegend: true,
+    showGrid: true,
+    showValues: false,
+    title: 'Quarterly Performance',
+    textColor: '#f1f5f9',
+    cornerRadius: 20,
+    revealProgress: 1,
+    elementStagger: 0.35,
+    revealStyle: 'grow',
+    parentId: params.parentId ?? null,
+    space: 'world',
+    visible: true,
+    locked: false,
+    clipContent: false,
+    render3d: {
+      backfaceMode: 'mirror',
+      autoFlipCoplanarOrder: true,
+    },
+    transform: createDefaultTransform({
+      x: params.x ?? 960,
+      y: params.y ?? 540,
+      width: params.width ?? 760,
+      height: params.height ?? 480,
+    }),
+    material: mat,
+    scriptEffects: [],
+  };
+}
+
 export function createTrack(params: {
   id?: string;
   name: string;
@@ -1053,7 +1395,7 @@ export function createDefaultProject(name = 'Untitled Project'): SlivieProject {
     rx: 0,
     ry: 0,
     rz: 0,
-    fov: 53.13010235, // Exact match where 1080px height fills frustum at z=1000
+    fov: 56.738092586557165, // Exact match: 2*atan(540/1000) so 1080px height fills frustum at z=1000
     near: 10,
     far: 10000,
   };

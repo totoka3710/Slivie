@@ -41,6 +41,11 @@ import {
   LINE_3D_VERT_GLSL,
 } from './shaders/CameraTransitionShader';
 import { WebGLTextureCache } from './TextureCache';
+import { ProceduralTextureCache } from './ProceduralTextureCache';
+import {
+  shapeHasTrimmedStroke,
+  shapeNeedsCustomVectorRaster,
+} from '../vector/VectorShapeRasterizer';
 
 interface FramebufferBundle {
   fbo: WebGLFramebuffer;
@@ -209,6 +214,7 @@ export class WebGL2Compositor {
   private canvas: HTMLCanvasElement;
   private gl: WebGL2RenderingContext;
   private textureCache: WebGLTextureCache;
+  private proceduralCache: ProceduralTextureCache;
 
   private bgProgram: WebGLProgram;
   private blurProgram: WebGLProgram;
@@ -259,6 +265,7 @@ export class WebGL2Compositor {
     }
     this.gl = gl;
     this.textureCache = new WebGLTextureCache(gl, onAsyncAssetLoaded);
+    this.proceduralCache = new ProceduralTextureCache(gl, onAsyncAssetLoaded);
 
     this.bgProgram = linkProgram(gl, FULLSCREEN_VERT_GLSL, BACKGROUND_FRAG_GLSL);
     this.blurProgram = linkProgram(gl, FULLSCREEN_VERT_GLSL, BLUR_FRAG_GLSL);
@@ -709,6 +716,7 @@ export class WebGL2Compositor {
               mvpMat,
               stencilLevel,
               'increment',
+              qualityScale,
             );
             renderWorldCandidates(frontSideChildren, stencilLevel + 1);
             this.writeStencilMask(
@@ -717,6 +725,7 @@ export class WebGL2Compositor {
               mvpMat,
               stencilLevel + 1,
               'decrement',
+              qualityScale,
             );
           }
 
@@ -746,6 +755,7 @@ export class WebGL2Compositor {
               mvpMat,
               stencilLevel,
               'increment',
+              qualityScale,
             );
             renderWorldCandidates(backSideChildren, stencilLevel + 1);
             this.writeStencilMask(
@@ -754,6 +764,7 @@ export class WebGL2Compositor {
               mvpMat,
               stencilLevel + 1,
               'decrement',
+              qualityScale,
             );
           }
           continue;
@@ -785,6 +796,7 @@ export class WebGL2Compositor {
             mvpMat,
             stencilLevel,
             'increment',
+            qualityScale,
           );
           renderWorldCandidates(clippedChildren, stencilLevel + 1);
           this.writeStencilMask(
@@ -793,6 +805,7 @@ export class WebGL2Compositor {
             mvpMat,
             stencilLevel + 1,
             'decrement',
+            qualityScale,
           );
         }
       }
@@ -902,7 +915,14 @@ export class WebGL2Compositor {
       if (!children || children.length === 0) return;
 
       if (node.clipContent && stencilLevel < 254) {
-        this.writeStencilMask(targetFbo, node, mvpMat, stencilLevel, 'increment');
+        this.writeStencilMask(
+          targetFbo,
+          node,
+          mvpMat,
+          stencilLevel,
+          'increment',
+          qualityScale,
+        );
         for (const child of children) {
           renderHudSubtree(child, stencilLevel + 1);
         }
@@ -912,6 +932,7 @@ export class WebGL2Compositor {
           mvpMat,
           stencilLevel + 1,
           'decrement',
+          qualityScale,
         );
       } else {
         for (const child of children) {
@@ -1252,7 +1273,14 @@ export class WebGL2Compositor {
     );
 
     gl.useProgram(this.objProgram);
-    this.uploadObjectGeometryUniforms(obj, mvpMat, viewModelDirMat, false);
+    this.uploadObjectGeometryUniforms(
+      obj,
+      mvpMat,
+      viewModelDirMat,
+      false,
+      useGlassShader,
+      qualityScale,
+    );
     this.uploadObjectMaterialUniforms(
       obj,
       project,
@@ -1261,6 +1289,7 @@ export class WebGL2Compositor {
       fboH,
       useGlassShader,
       backdropTex,
+      qualityScale,
     );
 
     gl.bindVertexArray(this.unitQuadVao);
@@ -1274,6 +1303,7 @@ export class WebGL2Compositor {
     mvpMat: Mat4,
     expectedLevel: number,
     mode: 'increment' | 'decrement',
+    qualityScale: number,
   ): void {
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo.fbo);
@@ -1292,6 +1322,8 @@ export class WebGL2Compositor {
       mvpMat,
       new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),
       true,
+      false,
+      qualityScale,
     );
 
     gl.bindVertexArray(this.unitQuadVao);
@@ -1307,13 +1339,15 @@ export class WebGL2Compositor {
     mvpMat: Mat4,
     viewModelDirMat: Float32Array,
     stencilMaskOnly: boolean,
+    useGlassShader: boolean,
+    qualityScale: number,
   ): void {
     const gl = this.gl;
     const p = this.objProgram;
 
     const strokePad = obj.material.stroke.enabled
-      ? obj.material.stroke.width + 6
-      : 6;
+      ? obj.material.stroke.width + 8
+      : 8;
 
     gl.uniform2f(
       gl.getUniformLocation(p, 'u_objSize'),
@@ -1336,24 +1370,89 @@ export class WebGL2Compositor {
     let cornerRadius = 0;
     let polySides = 6;
     let starInner = 0.46;
+    let customMaskMode = 0;
+    let maskTex: WebGLTexture = this.proceduralCache.getTransparentTexture();
+    let maskSdfRangePx = 96;
+    let maskTexelX = 1 / 64;
+    let maskTexelY = 1 / 64;
 
     if (obj.type === 'shape') {
       shapeKind = mapPrimitiveToShaderKind(obj.primitive);
       cornerRadius = obj.primitive === 'rect' ? 0 : obj.cornerRadius;
       polySides = obj.sides ?? 6;
       starInner = obj.innerRadius ?? 0.46;
+
+      const needsFullCustom = shapeNeedsCustomVectorRaster(obj);
+      const hasTrimStroke = !stencilMaskOnly && shapeHasTrimmedStroke(obj);
+      if (needsFullCustom || hasTrimStroke) {
+        const maskBundle = this.proceduralCache.getVectorMaskForShape(
+          obj,
+          strokePad,
+          needsFullCustom && useGlassShader && !stencilMaskOnly,
+          qualityScale,
+        );
+        if (maskBundle) {
+          customMaskMode = needsFullCustom ? 1 : 2;
+          maskTex = maskBundle.texture;
+          maskSdfRangePx = maskBundle.sdfRangePx;
+          maskTexelX = 1 / Math.max(1, maskBundle.width);
+          maskTexelY = 1 / Math.max(1, maskBundle.height);
+        }
+      }
     } else if (obj.type === 'container') {
       shapeKind = mapPrimitiveToShaderKind(obj.primitive);
       cornerRadius = obj.primitive === 'rect' ? 0 : obj.cornerRadius;
+      if (
+        obj.primitive === 'custom' &&
+        obj.shapePath &&
+        obj.shapePath.vertices.length >= 2
+      ) {
+        const maskBundle = this.proceduralCache.getVectorMaskForContainer(
+          obj,
+          obj.shapePath,
+          strokePad,
+          useGlassShader && !stencilMaskOnly,
+          qualityScale,
+        );
+        if (maskBundle) {
+          customMaskMode = 1;
+          maskTex = maskBundle.texture;
+          maskSdfRangePx = maskBundle.sdfRangePx;
+          maskTexelX = 1 / Math.max(1, maskBundle.width);
+          maskTexelY = 1 / Math.max(1, maskBundle.height);
+        }
+      }
     } else if (obj.type === 'image') {
       shapeKind = 0;
       cornerRadius = obj.cornerRadius;
+    } else if (
+      obj.type === 'text' ||
+      obj.type === 'math' ||
+      obj.type === 'code' ||
+      obj.type === 'chart'
+    ) {
+      shapeKind = 0;
+      cornerRadius = obj.cornerRadius ?? 18;
     }
 
     gl.uniform1i(gl.getUniformLocation(p, 'u_shapeKind'), shapeKind);
     gl.uniform1f(gl.getUniformLocation(p, 'u_cornerRadius'), cornerRadius);
     gl.uniform1i(gl.getUniformLocation(p, 'u_polySides'), polySides);
     gl.uniform1f(gl.getUniformLocation(p, 'u_starInnerRatio'), starInner);
+
+    gl.uniform1i(gl.getUniformLocation(p, 'u_customMaskMode'), customMaskMode);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, maskTex);
+    gl.uniform1i(gl.getUniformLocation(p, 'u_maskTex'), 2);
+    gl.uniform1f(
+      gl.getUniformLocation(p, 'u_maskSdfRangePx'),
+      maskSdfRangePx,
+    );
+    gl.uniform2f(
+      gl.getUniformLocation(p, 'u_maskTexelSize'),
+      maskTexelX,
+      maskTexelY,
+    );
   }
 
   private uploadObjectMaterialUniforms(
@@ -1364,6 +1463,7 @@ export class WebGL2Compositor {
     fboH: number,
     useGlassShader: boolean,
     backdropTex: WebGLTexture,
+    qualityScale: number,
   ): void {
     const gl = this.gl;
     const p = this.objProgram;
@@ -1468,6 +1568,31 @@ export class WebGL2Compositor {
       gl.getUniformLocation(p, 'u_grainIntensity'),
       glass.grainIntensity,
     );
+
+    // Rich Content Overlay Texture (Text / LaTeX Math / Code Block / 9-Type Charts)
+    const hasOverlay =
+      obj.type === 'text' ||
+      obj.type === 'math' ||
+      obj.type === 'code' ||
+      obj.type === 'chart';
+    gl.uniform1i(
+      gl.getUniformLocation(p, 'u_overlayEnabled'),
+      hasOverlay ? 1 : 0,
+    );
+    gl.activeTexture(gl.TEXTURE3);
+    if (hasOverlay) {
+      const ovTex = this.proceduralCache.getContentOverlayTexture(
+        obj,
+        qualityScale,
+      );
+      gl.bindTexture(gl.TEXTURE_2D, ovTex);
+    } else {
+      gl.bindTexture(
+        gl.TEXTURE_2D,
+        this.proceduralCache.getTransparentTexture(),
+      );
+    }
+    gl.uniform1i(gl.getUniformLocation(p, 'u_overlayTex'), 3);
   }
 
   private uploadFillUniforms(prog: WebGLProgram, fill: FillSpec): void {
@@ -1635,6 +1760,7 @@ export class WebGL2Compositor {
   dispose(): void {
     const gl = this.gl;
     this.textureCache.dispose();
+    this.proceduralCache.dispose();
     this.destroyFboBundle(this.accumFbo);
     this.destroyFboBundle(this.snapshotFbo);
     this.destroyFboBundle(this.blurPingFbo);

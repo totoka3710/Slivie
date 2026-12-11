@@ -2,8 +2,10 @@ import React from 'react';
 import {
   AlertTriangle,
   Archive,
+  BarChart3,
   Box,
   Circle,
+  Code2,
   Columns2,
   Compass,
   ExternalLink,
@@ -20,10 +22,13 @@ import {
   Ruler,
   Save,
   Settings,
+  Sigma,
   Sparkles,
+  Spline,
   Square,
   Star,
   Sun,
+  Type,
   Undo2,
   Video,
   ZapOff,
@@ -43,6 +48,8 @@ export const TopToolbar: React.FC = () => {
   const theme = useUIStore((s) => s.theme);
   const activeTool = useUIStore((s) => s.activeTool);
   const gizmo3dEnabled = useUIStore((s) => s.gizmo3dEnabled);
+  const vertexEditObjectId = useUIStore((s) => s.vertexEditObjectId);
+  const selectedObjectIds = useUIStore((s) => s.selectedObjectIds);
   const viewportMode = useUIStore((s) => s.viewportMode);
   const detachedPanes = useUIStore((s) => s.detachedPanes);
   const previewQuality = useUIStore((s) => s.previewQuality);
@@ -338,12 +345,87 @@ export const TopToolbar: React.FC = () => {
         </button>
         <button
           className="slv-btn"
+          onClick={() => {
+            const id = useProjectStore.getState().addText();
+            useUIStore.getState().selectObjects([id]);
+            useUIStore.getState().setActiveTool('select');
+          }}
+          title="Add Kinetic Text Layer"
+          data-testid="btn-add-text"
+        >
+          <Type size={14} />
+          <span>Text</span>
+        </button>
+        <button
+          className="slv-btn"
+          onClick={() => {
+            const id = useProjectStore.getState().addMath();
+            useUIStore.getState().selectObjects([id]);
+            useUIStore.getState().setActiveTool('select');
+          }}
+          title="Add Offline LaTeX Math Equation (MathJax SVG)"
+          data-testid="btn-add-math"
+        >
+          <Sigma size={14} />
+          <span>Math</span>
+        </button>
+        <button
+          className="slv-btn"
+          onClick={() => {
+            const id = useProjectStore.getState().addCode();
+            useUIStore.getState().selectObjects([id]);
+            useUIStore.getState().setActiveTool('select');
+          }}
+          title="Add Syntax-Highlighted Code Block"
+          data-testid="btn-add-code"
+        >
+          <Code2 size={14} />
+          <span>Code</span>
+        </button>
+        <button
+          className="slv-btn"
+          onClick={() => {
+            const id = useProjectStore.getState().addChart();
+            useUIStore.getState().selectObjects([id]);
+            useUIStore.getState().setActiveTool('select');
+          }}
+          title="Add Vector Chart (All 9 Types + Mini Table Editor)"
+          data-testid="btn-add-chart"
+        >
+          <BarChart3 size={14} />
+          <span>Chart</span>
+        </button>
+        <button
+          className="slv-btn"
           onClick={handleImportImage}
           title="Import Image / Media File"
           data-testid="btn-import-image"
         >
           <ImagePlus size={14} />
           <span>Media</span>
+        </button>
+        <button
+          className={`slv-btn slv-btn-icon ${vertexEditObjectId ? 'active' : ''}`}
+          disabled={
+            !(
+              selectedObjectIds.length === 1 &&
+              project.objects[selectedObjectIds[0]]?.type === 'shape'
+            )
+          }
+          onClick={() => {
+            const targetId = selectedObjectIds[0];
+            if (!targetId) return;
+            if (vertexEditObjectId === targetId) {
+              useUIStore.getState().setVertexEditObjectId(null);
+            } else {
+              useProjectStore.getState().convertShapeToBezier(targetId);
+              useUIStore.getState().setVertexEditObjectId(targetId);
+            }
+          }}
+          title="Toggle Vector Vertex & Bezier Handle Editing"
+          data-testid="btn-toggle-vertex-edit"
+        >
+          <Spline size={14} />
         </button>
       </div>
 

@@ -1,9 +1,25 @@
 import React, { useState } from 'react';
-import { CheckCircle2, FolderSearch, Link2, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  ClipboardPaste,
+  Copy,
+  FolderSearch,
+  Link2,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { ScrubNumberInput } from '@renderer/components/common/ScrubNumberInput';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { useUIStore } from '@renderer/store/uiStore';
-import { FillSpec } from '@shared/schema/project';
+import {
+  FillSpec,
+  getDefaultChartTableData,
+} from '@shared/schema/project';
+import {
+  parseTabularText,
+  serializeTableToTsv,
+} from '@renderer/engine/webgl/renderers/ChartRenderer';
 
 export const WorkspaceDialogs: React.FC = () => {
   const activeDialog = useUIStore((s) => s.activeDialog);
@@ -27,6 +43,9 @@ export const WorkspaceDialogs: React.FC = () => {
       )}
       {activeDialog === 'relinkMedia' && <RelinkMediaModal onClose={close} />}
       {activeDialog === 'savePreset' && <SavePresetModal onClose={close} />}
+      {activeDialog === 'chartDataEditor' && (
+        <ChartDataEditorModal onClose={close} />
+      )}
     </div>
   );
 };
@@ -530,6 +549,324 @@ const SavePresetModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
           data-testid="btn-confirm-save-preset"
         >
           Save Preset
+        </button>
+      </div>
+    </div>
+  );
+};
+
+const ChartDataEditorModal: React.FC<{ onClose: () => void }> = ({
+  onClose,
+}) => {
+  const project = useProjectStore((s) => s.project);
+  const selectedIds = useUIStore((s) => s.selectedObjectIds);
+  const targetObj = selectedIds[0] ? project.objects[selectedIds[0]] : undefined;
+  const chartObj = targetObj?.type === 'chart' ? targetObj : undefined;
+
+  const [rows, setRows] = useState<Array<Array<string | number>>>(() =>
+    chartObj
+      ? chartObj.tableData.map((r) => [...r])
+      : [
+          ['Category', 'Series 1'],
+          ['A', 10],
+          ['B', 20],
+        ],
+  );
+  const [pasteBox, setPasteBox] = useState('');
+  const [statusMsg, setStatusMsg] = useState('');
+
+  if (!chartObj) {
+    return (
+      <div className="slv-modal" data-testid="dialog-chart-data-editor">
+        <div className="slv-pane-header">
+          <span className="slv-pane-title">Chart Data Table Editor</span>
+          <button className="slv-btn slv-btn-icon" onClick={onClose}>
+            <X size={14} />
+          </button>
+        </div>
+        <div className="slv-modal-body">
+          No chart object is currently selected.
+        </div>
+        <div className="slv-modal-footer">
+          <button className="slv-btn slv-btn-primary" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const colCount = Math.max(2, rows[0]?.length ?? 2);
+
+  const updateCell = (rIdx: number, cIdx: number, raw: string): void => {
+    setRows((prev) =>
+      prev.map((row, r) =>
+        r !== rIdx
+          ? row
+          : row.map((cell, c) => {
+              if (c !== cIdx) return cell;
+              if (rIdx === 0) return raw;
+              const cleaned = raw.trim().replace(/,/g, '');
+              if (
+                cleaned.length > 0 &&
+                /^[+-]?(\d+\.?\d*|\.\d+)$/.test(cleaned)
+              ) {
+                return Number(cleaned);
+              }
+              return raw;
+            }),
+      ),
+    );
+  };
+
+  const addRow = (): void => {
+    setRows((prev) => {
+      const next = prev.map((r) => [...r]);
+      const newRow: Array<string | number> = [`Row ${prev.length}`];
+      for (let c = 1; c < colCount; c++) newRow.push(0);
+      next.push(newRow);
+      return next;
+    });
+  };
+
+  const removeLastRow = (): void => {
+    setRows((prev) => (prev.length > 2 ? prev.slice(0, -1) : prev));
+  };
+
+  const addCol = (): void => {
+    setRows((prev) =>
+      prev.map((row, rIdx) => [
+        ...row,
+        rIdx === 0 ? `Series ${colCount}` : 0,
+      ]),
+    );
+  };
+
+  const removeLastCol = (): void => {
+    if (colCount <= 2) return;
+    setRows((prev) => prev.map((row) => row.slice(0, -1)));
+  };
+
+  const applyPastedText = (text: string): void => {
+    const parsed = parseTabularText(text);
+    if (parsed.length >= 2 && parsed[0].length >= 2) {
+      setRows(parsed);
+      setPasteBox('');
+      setStatusMsg(
+        `Imported ${parsed.length} rows × ${parsed[0].length} columns from TSV/CSV.`,
+      );
+    } else {
+      setStatusMsg('Paste at least 2 rows and 2 columns (TSV or CSV).');
+    }
+  };
+
+  const handleCopyTsv = async (): Promise<void> => {
+    const tsv = serializeTableToTsv(rows);
+    try {
+      await navigator.clipboard.writeText(tsv);
+      setStatusMsg('Copied table as Excel-compatible TSV.');
+    } catch {
+      setPasteBox(tsv);
+      setStatusMsg('Placed TSV in text box for manual copy.');
+    }
+  };
+
+  const handleApply = (): void => {
+    useProjectStore
+      .getState()
+      .updateChartProps(chartObj.id, { tableData: rows });
+    useUIStore
+      .getState()
+      .setStatusMessage(
+        `Updated chart table (${rows.length}×${rows[0]?.length ?? 0})`,
+      );
+    onClose();
+  };
+
+  return (
+    <div
+      className="slv-modal"
+      style={{ width: 720 }}
+      data-testid="dialog-chart-data-editor"
+    >
+      <div className="slv-pane-header">
+        <span className="slv-pane-title">
+          Mini Table Editor — {chartObj.name} ({chartObj.chartType})
+        </span>
+        <button className="slv-btn slv-btn-icon" onClick={onClose}>
+          <X size={14} />
+        </button>
+      </div>
+      <div className="slv-modal-body">
+        {/* Table Structural Toolbar */}
+        <div
+          className="slv-row"
+          style={{ flexWrap: 'wrap', justifyContent: 'flex-start', gap: 6 }}
+        >
+          <button
+            className="slv-btn"
+            onClick={addRow}
+            data-testid="btn-table-add-row"
+          >
+            <Plus size={12} />
+            <span>Row</span>
+          </button>
+          <button
+            className="slv-btn"
+            onClick={removeLastRow}
+            disabled={rows.length <= 2}
+            data-testid="btn-table-del-row"
+          >
+            <Trash2 size={12} />
+            <span>Row</span>
+          </button>
+          <button
+            className="slv-btn"
+            onClick={addCol}
+            data-testid="btn-table-add-col"
+          >
+            <Plus size={12} />
+            <span>Col</span>
+          </button>
+          <button
+            className="slv-btn"
+            onClick={removeLastCol}
+            disabled={colCount <= 2}
+            data-testid="btn-table-del-col"
+          >
+            <Trash2 size={12} />
+            <span>Col</span>
+          </button>
+          <button
+            className="slv-btn"
+            onClick={() => {
+              setRows(getDefaultChartTableData(chartObj.chartType));
+              setStatusMsg(`Loaded sample data for ${chartObj.chartType}.`);
+            }}
+            data-testid="btn-table-load-sample"
+          >
+            Sample Data
+          </button>
+          <button
+            className="slv-btn"
+            onClick={() => void handleCopyTsv()}
+            data-testid="btn-table-copy-tsv"
+          >
+            <Copy size={12} />
+            <span>Copy TSV</span>
+          </button>
+        </div>
+
+        {/* Editable Spreadsheet Grid (supports direct Excel Ctrl+V paste) */}
+        <div
+          style={{
+            overflow: 'auto',
+            maxHeight: 260,
+            border: '1px solid var(--border-subtle)',
+            borderRadius: 6,
+            background: 'var(--bg-input)',
+          }}
+          onPaste={(e) => {
+            const text = e.clipboardData.getData('text');
+            if (text && (text.includes('\t') || text.includes('\n'))) {
+              e.preventDefault();
+              applyPastedText(text);
+            }
+          }}
+        >
+          <table
+            style={{
+              width: '100%',
+              borderCollapse: 'collapse',
+              fontSize: 11.5,
+            }}
+            data-testid="chart-mini-table"
+          >
+            <tbody>
+              {rows.map((row, rIdx) => (
+                <tr
+                  key={rIdx}
+                  style={{
+                    background:
+                      rIdx === 0 ? 'var(--bg-pane-header)' : 'transparent',
+                  }}
+                >
+                  {row.map((cell, cIdx) => (
+                    <td
+                      key={cIdx}
+                      style={{
+                        border: '1px solid var(--border-subtle)',
+                        padding: 0,
+                        minWidth: 82,
+                      }}
+                    >
+                      <input
+                        className="slv-input"
+                        style={{
+                          border: 'none',
+                          borderRadius: 0,
+                          background: 'transparent',
+                          fontWeight: rIdx === 0 || cIdx === 0 ? 600 : 400,
+                          textAlign:
+                            rIdx > 0 && cIdx > 0 ? 'right' : 'left',
+                        }}
+                        value={String(cell ?? '')}
+                        onChange={(e) => updateCell(rIdx, cIdx, e.target.value)}
+                        data-testid={`chart-cell-${rIdx}-${cIdx}`}
+                      />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Dedicated Excel TSV / CSV Paste Box */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+          <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+            Paste Excel TSV (Tab-separated) or CSV directly:
+          </div>
+          <textarea
+            className="slv-input"
+            rows={3}
+            style={{
+              height: 'auto',
+              padding: '6px 8px',
+              fontFamily: 'Consolas, monospace',
+              fontSize: 11,
+            }}
+            placeholder={'Quarter\tDesktop\tCloud\nQ1\t40\t25\nQ2\t65\t48'}
+            value={pasteBox}
+            onChange={(e) => setPasteBox(e.target.value)}
+            data-testid="textarea-chart-paste"
+          />
+          <div className="slv-row">
+            <span style={{ fontSize: 11, color: 'var(--accent)' }}>
+              {statusMsg}
+            </span>
+            <button
+              className="slv-btn"
+              disabled={pasteBox.trim().length === 0}
+              onClick={() => applyPastedText(pasteBox)}
+              data-testid="btn-apply-chart-paste"
+            >
+              <ClipboardPaste size={12} />
+              <span>Parse & Replace Table</span>
+            </button>
+          </div>
+        </div>
+      </div>
+      <div className="slv-modal-footer">
+        <button className="slv-btn" onClick={onClose}>
+          Cancel
+        </button>
+        <button
+          className="slv-btn slv-btn-primary"
+          onClick={handleApply}
+          data-testid="btn-confirm-chart-table"
+        >
+          Apply Table
         </button>
       </div>
     </div>

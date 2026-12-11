@@ -37,6 +37,7 @@ import {
 import { BUILTIN_MATERIAL_PRESETS } from '@shared/schema/presets';
 import { Gizmo3DOverlay } from './Gizmo3DOverlay';
 import { FreeViewViewport } from './FreeViewViewport';
+import { VectorVertexOverlay } from './VectorVertexOverlay';
 
 interface ContextMenuState {
   x: number;
@@ -54,6 +55,7 @@ export const ViewportPane: React.FC = () => {
 
   const activeTool = useUIStore((s) => s.activeTool);
   const gizmo3dEnabled = useUIStore((s) => s.gizmo3dEnabled);
+  const vertexEditObjectId = useUIStore((s) => s.vertexEditObjectId);
   const viewportMode = useUIStore((s) => s.viewportMode);
   const detachedPanes = useUIStore((s) => s.detachedPanes);
   const previewQuality = useUIStore((s) => s.previewQuality);
@@ -1129,8 +1131,11 @@ export const ViewportPane: React.FC = () => {
               )}
           </div>
 
-          {/* Selection Bounding Box + 2D Handles (in normal 2D Z-locked mode) */}
-          {primarySelected && selectedProjectedCenter && !gizmo3dEnabled && (
+          {/* Selection Bounding Box + 2D Handles (in normal 2D Z-locked mode, hidden while editing Bezier vertices) */}
+          {primarySelected &&
+            selectedProjectedCenter &&
+            !gizmo3dEnabled &&
+            vertexEditObjectId !== primarySelected.id && (
             <div
               style={{
                 position: 'absolute',
@@ -1225,6 +1230,27 @@ export const ViewportPane: React.FC = () => {
               ))}
             </div>
           )}
+
+          {/* Direct On-Canvas Bezier Vertex & Handle Editor Overlay */}
+          {vertexEditObjectId &&
+            primarySelected &&
+            primarySelectedBase &&
+            primarySelectedBase.type === 'shape' &&
+            vertexEditObjectId === primarySelected.id && (
+              <VectorVertexOverlay
+                shape={primarySelectedBase}
+                allObjects={evaluatedScene.objects}
+                isHud={primaryEffectiveSpace === 'hud'}
+                viewProjMat={primaryViewProj}
+                invViewProjMat={activeCameraMatrices.invViewProjMat}
+                canvasW={project.settings.width}
+                canvasH={project.settings.height}
+                stageWidth={stageSize.width}
+                stageHeight={stageSize.height}
+                toScreen={canvasToScreen}
+                clientToCanvas={clientToCanvas}
+              />
+            )}
 
           {/* Projected 3D Gizmo Overlay (SPEC.md §4.1: active only when 3D Gizmo Mode is ON) */}
           {gizmo3dEnabled && primarySelected && primarySelectedBase && (
@@ -1443,6 +1469,23 @@ export const ViewportPane: React.FC = () => {
               {contextMenu.hitObjectId && (
                 <>
                   <div className="slv-context-sep" />
+                  {project.objects[contextMenu.hitObjectId]?.type === 'shape' && (
+                    <button
+                      className="slv-context-item"
+                      onClick={() => {
+                        const targetId = contextMenu.hitObjectId!;
+                        useProjectStore
+                          .getState()
+                          .convertShapeToBezier(targetId);
+                        useUIStore.getState().selectObjects([targetId]);
+                        useUIStore.getState().setVertexEditObjectId(targetId);
+                        setContextMenu(null);
+                      }}
+                      data-testid="ctx-edit-vertices"
+                    >
+                      <span>Edit Vector Vertices / Handles</span>
+                    </button>
+                  )}
                   <button
                     className="slv-context-item"
                     onClick={() => {

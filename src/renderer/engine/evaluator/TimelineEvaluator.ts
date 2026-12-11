@@ -6,6 +6,7 @@ import {
   KeyframeNode,
   PropertyChannel,
   SceneObject,
+  ScriptRegistration,
   SlivieProject,
   TimelineTrack,
 } from '@shared/schema/project';
@@ -20,6 +21,7 @@ import {
   interpolateCameraNodes,
   resolveEffectiveObjectSpace,
 } from '@shared/math/math3d';
+import { executeScriptEffectOnObject } from '@shared/script/scriptEngine';
 import { interpolateTextStrings } from '@renderer/engine/webgl/renderers/TextRenderer';
 
 export interface AnimatablePropertyMeta {
@@ -32,7 +34,9 @@ export interface AnimatablePropertyMeta {
     | 'Liquid Glass'
     | 'Vector'
     | 'Text & Code'
-    | 'Chart';
+    | 'Chart'
+    | 'Image & Media'
+    | '3D Lighting';
   unit?: string;
   step: number;
   min?: number;
@@ -87,6 +91,25 @@ export const ANIMATABLE_PROPERTIES: AnimatablePropertyMeta[] = [
   { path: 'dimBlur', label: 'Dimmed Line Blur', group: 'Text & Code', unit: 'px', step: 0.5, min: 0, max: 32 },
   { path: 'revealProgress', label: 'Chart Reveal Progress', group: 'Chart', step: 0.02, min: 0, max: 1 },
   { path: 'elementStagger', label: 'Chart Element Stagger', group: 'Chart', step: 0.02, min: 0, max: 0.9 },
+  { path: 'crop.top', label: 'Crop Top', group: 'Image & Media', step: 0.01, min: 0, max: 0.49 },
+  { path: 'crop.right', label: 'Crop Right', group: 'Image & Media', step: 0.01, min: 0, max: 0.49 },
+  { path: 'crop.bottom', label: 'Crop Bottom', group: 'Image & Media', step: 0.01, min: 0, max: 0.49 },
+  { path: 'crop.left', label: 'Crop Left', group: 'Image & Media', step: 0.01, min: 0, max: 0.49 },
+  { path: 'grading.brightness', label: 'Image Brightness', group: 'Image & Media', step: 0.02, min: -1, max: 1 },
+  { path: 'grading.contrast', label: 'Image Contrast', group: 'Image & Media', step: 0.02, min: 0, max: 3 },
+  { path: 'grading.saturation', label: 'Image Saturation', group: 'Image & Media', step: 0.02, min: 0, max: 3 },
+  { path: 'grading.hue', label: 'Image Hue Shift', group: 'Image & Media', unit: '°', step: 2, min: -180, max: 180 },
+  { path: 'grading.grayscale', label: 'Image Monochrome', group: 'Image & Media', step: 0.02, min: 0, max: 1 },
+  { path: 'chromaKey.color', label: 'Chroma Key Color', group: 'Image & Media', step: 1, isColor: true },
+  { path: 'chromaKey.tolerance', label: 'Chroma Key Tolerance', group: 'Image & Media', step: 0.01, min: 0, max: 1 },
+  { path: 'volume', label: 'Video Volume', group: 'Image & Media', step: 0.02, min: 0, max: 1 },
+  { path: 'playbackRate', label: 'Video Playback Rate', group: 'Image & Media', unit: 'x', step: 0.05, min: 0.1, max: 4 },
+  { path: 'lighting.ambientColor', label: 'Ambient Light Color', group: '3D Lighting', step: 1, isColor: true },
+  { path: 'lighting.ambientIntensity', label: 'Ambient Light Intensity', group: '3D Lighting', step: 0.05, min: 0, max: 5 },
+  { path: 'lighting.directionalColor', label: 'Directional Light Color', group: '3D Lighting', step: 1, isColor: true },
+  { path: 'lighting.directionalIntensity', label: 'Directional Light Intensity', group: '3D Lighting', step: 0.05, min: 0, max: 5 },
+  { path: 'lighting.lightAzimuth', label: 'Light Azimuth', group: '3D Lighting', unit: '°', step: 2, min: -360, max: 360 },
+  { path: 'lighting.lightElevation', label: 'Light Elevation', group: '3D Lighting', unit: '°', step: 2, min: -90, max: 90 },
 ];
 
 export interface DynamicReleaseSnapshot {
@@ -143,6 +166,7 @@ export interface EvaluatedSceneSnapshot {
   cameraEvaluation: EvaluatedCameraState;
   activeTrackIdByObjId: Record<string, string>;
   effectiveSpaceByObjId: Record<string, 'world' | 'hud'>;
+  scriptErrors: Record<string, string>;
 }
 
 export function createInitialPlaybackEvaluationState(
@@ -272,6 +296,18 @@ export function getObjectPropertyByPath(
     return obj.textMorphProgress ?? 0;
   }
 
+  if (path.startsWith('scriptEffects.')) {
+    const match = /^scriptEffects\.([^.]+)\.params\.([^.]+)$/.exec(path);
+    if (match) {
+      const eff = obj.scriptEffects.find((e) => e.id === match[1]);
+      const val = eff?.params[match[2]];
+      if (typeof val === 'number' || typeof val === 'string') {
+        return val;
+      }
+      return undefined;
+    }
+  }
+
   const parts = path.split('.');
   let curr: unknown = obj;
   for (const part of parts) {
@@ -316,6 +352,18 @@ export function setObjectPropertyByPath(
     return;
   }
 
+  if (path.startsWith('scriptEffects.')) {
+    const match = /^scriptEffects\.([^.]+)\.params\.([^.]+)$/.exec(path);
+    if (match) {
+      const eff = obj.scriptEffects.find((e) => e.id === match[1]);
+      if (eff) {
+        if (typeof value === 'number' && !Number.isFinite(value)) return;
+        eff.params[match[2]] = value;
+      }
+    }
+    return;
+  }
+
   const parts = path.split('.');
   let curr: Record<string, unknown> = obj as unknown as Record<string, unknown>;
   for (let i = 0; i < parts.length - 1; i++) {
@@ -350,9 +398,34 @@ export function setObjectPropertyByPath(
       path === 'countProgress' ||
       path === 'textMorphProgress' ||
       path === 'dimOpacity' ||
-      path === 'revealProgress'
+      path === 'revealProgress' ||
+      path === 'grading.grayscale' ||
+      path === 'chromaKey.tolerance' ||
+      path === 'volume'
     ) {
       finalVal = Math.max(0, Math.min(1, finalVal));
+    } else if (
+      path === 'crop.top' ||
+      path === 'crop.right' ||
+      path === 'crop.bottom' ||
+      path === 'crop.left'
+    ) {
+      finalVal = Math.max(0, Math.min(0.49, finalVal));
+    } else if (path === 'grading.brightness') {
+      finalVal = Math.max(-1, Math.min(1, finalVal));
+    } else if (path === 'grading.contrast' || path === 'grading.saturation') {
+      finalVal = Math.max(0, Math.min(3, finalVal));
+    } else if (path === 'grading.hue') {
+      finalVal = Math.max(-180, Math.min(180, finalVal));
+    } else if (path === 'playbackRate') {
+      finalVal = Math.max(0.05, Math.min(16, finalVal));
+    } else if (
+      path === 'lighting.ambientIntensity' ||
+      path === 'lighting.directionalIntensity'
+    ) {
+      finalVal = Math.max(0, Math.min(5, finalVal));
+    } else if (path === 'lighting.lightElevation') {
+      finalVal = Math.max(-90, Math.min(90, finalVal));
     } else if (path === 'charStagger' || path === 'elementStagger') {
       finalVal = Math.max(0, Math.min(0.92, finalVal));
     } else if (path === 'fontSize') {
@@ -1052,8 +1125,16 @@ export function evaluateProjectAtState(
   const evaluatedObjects: Record<string, SceneObject> = {};
   const activeObjectIds = new Set<string>();
   const activeTrackIdMap = new Map<string, string>();
+  const scriptErrors: Record<string, string> = {};
 
-  for (const [objId, baseObj] of Object.entries(project.objects)) {
+  const scriptMap = new Map<string, ScriptRegistration>();
+  for (const scr of project.scripts) {
+    scriptMap.set(scr.id, scr);
+  }
+
+  const objectEntries = Object.entries(project.objects);
+  for (let objIdx = 0; objIdx < objectEntries.length; objIdx++) {
+    const [objId, baseObj] = objectEntries[objIdx];
     const objToProps = toIndex.get(objId);
     const objByProps = byIndex.get(objId);
     const hasResidual =
@@ -1061,9 +1142,12 @@ export function evaluateProjectAtState(
       state.releaseTransition !== null &&
       (Boolean(state.releaseTransition.residualOffsets[objId]) ||
         Boolean(state.releaseTransition.residualColors?.[objId]));
+    const hasActiveScripts =
+      baseObj.scriptEffects.length > 0 &&
+      baseObj.scriptEffects.some((e) => e.enabled && scriptMap.has(e.scriptId));
 
     let resolvedObj: SceneObject;
-    if (!objToProps && !objByProps && !hasResidual) {
+    if (!objToProps && !objByProps && !hasResidual && !hasActiveScripts) {
       resolvedObj = baseObj;
     } else {
       resolvedObj = structuredClone(baseObj);
@@ -1108,6 +1192,27 @@ export function evaluateProjectAtState(
           applyResidualDecay,
         });
         setObjectPropertyByPath(resolvedObj, prop, resolvedVal);
+      }
+
+      // Post-stage deterministic external script hook (SPEC.md §6.3 / PLAN §2.3)
+      if (hasActiveScripts) {
+        for (const effect of resolvedObj.scriptEffects) {
+          if (!effect.enabled) continue;
+          const scriptDef = scriptMap.get(effect.scriptId);
+          if (!scriptDef) continue;
+          const execRes = executeScriptEffectOnObject({
+            script: scriptDef,
+            effect,
+            obj: resolvedObj,
+            time: state.currentTime,
+            duration: project.settings.duration,
+            fps: project.settings.fps,
+            objectIndex: objIdx,
+          });
+          if (!execRes.ok && execRes.error) {
+            scriptErrors[`${objId}:${effect.id}`] = execRes.error;
+          }
+        }
       }
     }
 
@@ -1175,6 +1280,7 @@ export function evaluateProjectAtState(
     cameraEvaluation,
     activeTrackIdByObjId,
     effectiveSpaceByObjId,
+    scriptErrors,
   };
 }
 

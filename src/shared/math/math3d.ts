@@ -569,6 +569,51 @@ export function hitTestObject3DRay(
   cameraPosGl: Vec3,
 ): { hit: boolean; distance: number } {
   const pose = extractObjectWorldPose(worldMat);
+
+  // For true volumetric 3D models, test ray against the object's local 3D bounding AABB
+  // so picking succeeds even when the model is rotated edge-on (e.g. ry = 90°)
+  if (obj.type === 'model3d') {
+    const invWorld = mat4Invert(worldMat);
+    if (!invWorld) {
+      return { hit: false, distance: Infinity };
+    }
+    const localOrigin = mat4TransformPoint(invWorld, ray.origin);
+    const localFar = mat4TransformPoint(invWorld, vec3Add(ray.origin, ray.dir));
+    const localDir = vec3Sub(localFar, localOrigin);
+
+    const hw = obj.transform.width * 0.5;
+    const hh = obj.transform.height * 0.5;
+    const hd = Math.min(hw, hh);
+    const boundsMin = [-hw, -hh, -hd];
+    const boundsMax = [hw, hh, hd];
+    const origArr = [localOrigin.x, localOrigin.y, localOrigin.z];
+    const dirArr = [localDir.x, localDir.y, localDir.z];
+
+    let tMin = 0;
+    let tMax = Infinity;
+    for (let axis = 0; axis < 3; axis++) {
+      if (Math.abs(dirArr[axis]) < 1e-8) {
+        if (origArr[axis] < boundsMin[axis] || origArr[axis] > boundsMax[axis]) {
+          return { hit: false, distance: Infinity };
+        }
+      } else {
+        let t1 = (boundsMin[axis] - origArr[axis]) / dirArr[axis];
+        let t2 = (boundsMax[axis] - origArr[axis]) / dirArr[axis];
+        if (t1 > t2) {
+          const tmp = t1;
+          t1 = t2;
+          t2 = tmp;
+        }
+        tMin = Math.max(tMin, t1);
+        tMax = Math.min(tMax, t2);
+        if (tMin > tMax) {
+          return { hit: false, distance: Infinity };
+        }
+      }
+    }
+    return { hit: true, distance: tMin };
+  }
+
   const sideDot = vec3Dot(vec3Sub(cameraPosGl, pose.center), pose.normal);
   if (obj.render3d.backfaceMode === 'cull' && sideDot < -1e-4) {
     return { hit: false, distance: Infinity };
@@ -807,7 +852,10 @@ export function resolveWorldDrawOrder(params: {
     const pose = extractObjectWorldPose(worldMat);
     const cameraSideDot = vec3Dot(vec3Sub(camPos, pose.center), pose.normal);
     const isBackfacing = cameraSideDot < -1e-4;
-    const culled = obj.render3d.backfaceMode === 'cull' && isBackfacing;
+    const culled =
+      obj.type !== 'model3d' &&
+      obj.render3d.backfaceMode === 'cull' &&
+      isBackfacing;
     const coplanarFlipped = isBackfacing && obj.render3d.autoFlipCoplanarOrder;
     const cameraDepth = vec3Dot(vec3Sub(pose.center, camPos), camBasis.forward);
     const trackRank = trackRankByObjId.get(obj.id) ?? 999;

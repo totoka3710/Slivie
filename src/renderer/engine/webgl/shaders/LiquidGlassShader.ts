@@ -179,10 +179,14 @@ uniform vec4 u_stopColors[4];
 uniform float u_stopOffsets[4];
 uniform float u_opacity;
 
-// Image texture & grading
+// Image / video texture, grading & chroma key
 uniform sampler2D u_imageTex;
 uniform vec4 u_imageCrop; // top, right, bottom, left (0..0.49)
 uniform vec4 u_imageGrade; // brightness, contrast, saturation, grayscale
+uniform float u_imageHueRad; // hue rotation in radians
+uniform int u_chromaKeyEnabled;
+uniform vec3 u_chromaKeyColor;
+uniform float u_chromaKeyTolerance;
 
 // Stroke
 uniform int u_strokeEnabled;
@@ -325,6 +329,13 @@ vec4 sampleGradient(float t) {
   return col;
 }
 
+vec3 rotateHue(vec3 color, float angleRad) {
+  float c = cos(angleRad);
+  float s = sin(angleRad);
+  vec3 k = vec3(0.57735027);
+  return color * c + cross(k, color) * s + k * dot(k, color) * (1.0 - c);
+}
+
 vec4 evalBaseFill(vec2 uv) {
   if (u_fillType == 0) {
     return vec4(0.0);
@@ -341,19 +352,32 @@ vec4 evalBaseFill(vec2 uv) {
     float d = length(uv - u_radialParams.xy) / max(0.001, u_radialParams.z);
     return sampleGradient(d);
   }
-  // Image texture with crop & grading
+  // Image / Video texture with crop, chroma key & color grading
   vec2 cropMin = vec2(u_imageCrop.w, u_imageCrop.x);
   vec2 cropMax = vec2(1.0 - u_imageCrop.y, 1.0 - u_imageCrop.z);
   vec2 mappedUv = mix(cropMin, max(cropMin + vec2(0.001), cropMax), clamp(uv, 0.0, 1.0));
   vec4 texCol = texture(u_imageTex, mappedUv);
 
+  float keyAlpha = 1.0;
+  if (u_chromaKeyEnabled == 1) {
+    float tol = clamp(u_chromaKeyTolerance, 0.0, 1.0);
+    if (tol > 0.0001) {
+      float keyDist = length(texCol.rgb - u_chromaKeyColor) / 1.7320508;
+      float feather = max(0.015, tol * 0.22);
+      keyAlpha = smoothstep(max(0.0, tol - feather), tol + feather * 0.5, keyDist);
+    }
+  }
+
   vec3 rgb = texCol.rgb;
+  if (abs(u_imageHueRad) > 0.0001) {
+    rgb = rotateHue(rgb, u_imageHueRad);
+  }
   float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
   rgb = mix(vec3(luma), rgb, u_imageGrade.z); // saturation
   rgb = (rgb - 0.5) * u_imageGrade.y + 0.5 + u_imageGrade.x; // contrast & brightness
   float grayLuma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
   rgb = mix(rgb, vec3(grayLuma), clamp(u_imageGrade.w, 0.0, 1.0)); // grayscale
-  return vec4(clamp(rgb, 0.0, 1.0), texCol.a);
+  return vec4(clamp(rgb, 0.0, 1.0), texCol.a * keyAlpha);
 }
 
 float hash12(vec2 p) {
@@ -486,8 +510,8 @@ void main() {
     float grain = (hash12(gl_FragCoord.xy) - 0.5) * u_grainIntensity * 0.35;
 
     compositedRgb = clamp(tintedGlass + vec3(spec) + vec3(grain), 0.0, 1.0);
-    // Glass surface replaces background inside silhouette with object opacity
-    compositedAlpha = 1.0;
+    // Glass surface replaces background inside silhouette with object opacity (respecting chroma-keyed pixels)
+    compositedAlpha = (u_fillType == 4 && u_chromaKeyEnabled == 1) ? baseFill.a : 1.0;
   }
 
   float finalFillAlpha = fillMask * compositedAlpha * u_opacity;

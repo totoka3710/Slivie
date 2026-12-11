@@ -398,7 +398,7 @@ export const TopToolbar: React.FC = () => {
         <button
           className="slv-btn"
           onClick={handleImportImage}
-          title="Import Image / Media File"
+          title="Import Image / Video (MP4, WebM) / 3D Model (.glb, .gltf) / Audio"
           data-testid="btn-import-image"
         >
           <ImagePlus size={14} />

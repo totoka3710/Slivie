@@ -12,7 +12,10 @@ import {
 } from '@shared/schema/project';
 import {
   AssetAvailabilityInfo,
+  ImportedScriptFile,
   ProjectSourceFormat,
+  SampleScriptFileInfo,
+  UserExtraPresetsData,
 } from '@shared/ipc/channels';
 
 const SLVZ_CACHE_ROOT = path.join(os.tmpdir(), 'slivie-package-cache');
@@ -37,9 +40,14 @@ function guessMimeType(filePath: string): {
     case '.bmp':
       return { kind: 'image', mimeType: 'image/bmp' };
     case '.mp4':
+    case '.m4v':
       return { kind: 'video', mimeType: 'video/mp4' };
     case '.webm':
       return { kind: 'video', mimeType: 'video/webm' };
+    case '.mov':
+      return { kind: 'video', mimeType: 'video/quicktime' };
+    case '.ogv':
+      return { kind: 'video', mimeType: 'video/ogg' };
     case '.wav':
       return { kind: 'audio', mimeType: 'audio/wav' };
     case '.mp3':
@@ -51,6 +59,7 @@ function guessMimeType(filePath: string): {
     case '.gltf':
       return { kind: 'model3d', mimeType: 'model/gltf+json' };
     case '.js':
+    case '.mjs':
       return { kind: 'script', mimeType: 'application/javascript' };
     default:
       return { kind: 'image', mimeType: 'application/octet-stream' };
@@ -204,10 +213,77 @@ export function inspectAudioDuration(
   return null;
 }
 
-function buildAssetDataUrlIfImage(
+export function inspectVideoDuration(
+  buf: Buffer,
+  mimeType: string,
+): number | null {
+  try {
+    // MP4 / MOV ISO BMFF: locate `moov` -> `mvhd` box to extract timescale & duration
+    if (mimeType === 'video/mp4' || mimeType === 'video/quicktime') {
+      const findBox = (
+        start: number,
+        end: number,
+        targetType: string,
+      ): { bodyStart: number; boxEnd: number } | null => {
+        let off = start;
+        while (off + 8 <= end) {
+          let size = buf.readUInt32BE(off);
+          const type = buf.toString('ascii', off + 4, off + 8);
+          let headerLen = 8;
+          if (size === 1 && off + 16 <= end) {
+            const hi = buf.readUInt32BE(off + 8);
+            const lo = buf.readUInt32BE(off + 12);
+            size = hi * 4294967296 + lo;
+            headerLen = 16;
+          } else if (size === 0) {
+            size = end - off;
+          }
+          if (size < headerLen || off + size > end) break;
+          if (type === targetType) {
+            return { bodyStart: off + headerLen, boxEnd: off + size };
+          }
+          off += size;
+        }
+        return null;
+      };
+
+      const moov = findBox(0, buf.length, 'moov');
+      if (moov) {
+        const mvhd = findBox(moov.bodyStart, moov.boxEnd, 'mvhd');
+        if (mvhd && mvhd.bodyStart + 20 <= mvhd.boxEnd) {
+          const version = buf[mvhd.bodyStart];
+          if (version === 0 && mvhd.bodyStart + 20 <= mvhd.boxEnd) {
+            const timescale = buf.readUInt32BE(mvhd.bodyStart + 12);
+            const durationUnits = buf.readUInt32BE(mvhd.bodyStart + 16);
+            if (timescale > 0 && durationUnits > 0) {
+              return Math.round((durationUnits / timescale) * 1000) / 1000;
+            }
+          } else if (version === 1 && mvhd.bodyStart + 32 <= mvhd.boxEnd) {
+            const timescale = buf.readUInt32BE(mvhd.bodyStart + 20);
+            const durHi = buf.readUInt32BE(mvhd.bodyStart + 24);
+            const durLo = buf.readUInt32BE(mvhd.bodyStart + 28);
+            const durationUnits = durHi * 4294967296 + durLo;
+            if (timescale > 0 && durationUnits > 0) {
+              return Math.round((durationUnits / timescale) * 1000) / 1000;
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function buildAssetMediaUrl(
   filePath: string,
   mimeType: string,
 ): string | undefined {
+  if (mimeType.startsWith('video/') || mimeType.startsWith('model/')) {
+    const encoded = encodeURIComponent(filePath);
+    return `slivie-media://local?path=${encoded}`;
+  }
   if (!mimeType.startsWith('image/') && !mimeType.startsWith('audio/')) {
     return undefined;
   }
@@ -272,7 +348,7 @@ export function evaluateProjectAssetsAvailability(
       online,
       resolvedPath,
       dataUrl: online
-        ? buildAssetDataUrlIfImage(resolvedPath, asset.mimeType)
+        ? buildAssetMediaUrl(resolvedPath, asset.mimeType)
         : undefined,
     };
   }
@@ -314,6 +390,20 @@ export function importMediaFiles(
       if (dur && dur > 0) {
         duration = dur;
       }
+    } else if (kind === 'video') {
+      // Inspect MP4 header boxes for duration if file is reasonably sized
+      const maxProbeBytes = Math.min(stat.size, 8 * 1024 * 1024);
+      const fd = fs.openSync(absPath, 'r');
+      try {
+        const probeBuf = Buffer.alloc(maxProbeBytes);
+        fs.readSync(fd, probeBuf, 0, maxProbeBytes, 0);
+        const dur = inspectVideoDuration(probeBuf, mimeType);
+        if (dur && dur > 0) {
+          duration = dur;
+        }
+      } finally {
+        fs.closeSync(fd);
+      }
     }
 
     const record: AssetRecord = {
@@ -333,7 +423,7 @@ export function importMediaFiles(
       assetId: id,
       online: true,
       resolvedPath: absPath,
-      dataUrl: buildAssetDataUrlIfImage(absPath, mimeType),
+      dataUrl: buildAssetMediaUrl(absPath, mimeType),
     };
 
     imported.push({ record, status });
@@ -399,9 +489,61 @@ export function saveSlvzPackageToFile(
     if (online && fs.existsSync(resolvedPath)) {
       const safeName = asset.name.replace(/[^a-zA-Z0-9._-]/g, '_');
       const folder = asset.kind === 'script' ? 'scripts' : 'assets';
-      const entryName = `${folder}/${asset.id}_${safeName}`;
-      zipEntries[entryName] = new Uint8Array(fs.readFileSync(resolvedPath));
-      asset.packagedEntry = entryName;
+
+      // For external .gltf JSON models, bundle into a dedicated subfolder along with relative .bin / texture dependencies
+      if (asset.mimeType === 'model/gltf+json') {
+        const subDir = `${folder}/${asset.id}_gltf`;
+        const entryName = `${subDir}/${safeName}`;
+        const rawBytes = fs.readFileSync(resolvedPath);
+        zipEntries[entryName] = new Uint8Array(rawBytes);
+        asset.packagedEntry = entryName;
+
+        try {
+          const gltfJson = JSON.parse(rawBytes.toString('utf8')) as {
+            buffers?: Array<{ uri?: string }>;
+            images?: Array<{ uri?: string }>;
+          };
+          const baseDir = path.dirname(resolvedPath);
+          const uris = [
+            ...(gltfJson.buffers ?? []).map((b) => b.uri),
+            ...(gltfJson.images ?? []).map((img) => img.uri),
+          ];
+          for (const uri of uris) {
+            if (!uri || uri.startsWith('data:') || uri.startsWith('http://') || uri.startsWith('https://')) {
+              continue;
+            }
+            const decodedRel = decodeURIComponent(uri).replace(/\\/g, '/');
+            if (decodedRel.startsWith('..') || path.isAbsolute(decodedRel)) {
+              continue;
+            }
+            const depDiskPath = path.resolve(baseDir, decodedRel);
+            if (fs.existsSync(depDiskPath) && fs.statSync(depDiskPath).isFile()) {
+              zipEntries[`${subDir}/${decodedRel}`] = new Uint8Array(
+                fs.readFileSync(depDiskPath),
+              );
+            }
+          }
+        } catch {
+          // Ignore malformed JSON; primary .gltf file is already bundled
+        }
+      } else {
+        const entryName = `${folder}/${asset.id}_${safeName}`;
+        zipEntries[entryName] = new Uint8Array(fs.readFileSync(resolvedPath));
+        asset.packagedEntry = entryName;
+      }
+    }
+  }
+
+  // Bundle all registered external scripts into scripts/ directory inside .slvz (PLAN §4.2)
+  for (const script of prepared.scripts) {
+    const alreadyBundled =
+      script.assetId && Boolean(prepared.assets[script.assetId]?.packagedEntry);
+    if (!alreadyBundled && script.sourceCode) {
+      const safeSlug = (script.name || script.id)
+        .replace(/[^a-zA-Z0-9._-]/g, '_')
+        .slice(0, 48);
+      const entryName = `scripts/${script.id}_${safeSlug || 'script'}.slv.js`;
+      zipEntries[entryName] = strToU8(script.sourceCode);
     }
   }
 
@@ -455,19 +597,28 @@ export function openProjectFromFile(filePath: string): {
     );
     fs.mkdirSync(cacheDir, { recursive: true });
 
+    // Extract all bundled assets/ and scripts/ entries (including .gltf relative companion .bin/textures)
+    for (const [entryKey, bytes] of Object.entries(unzipped)) {
+      if (entryKey.startsWith('assets/') || entryKey.startsWith('scripts/')) {
+        const normalizedKey = entryKey.replace(/\\/g, '/');
+        if (normalizedKey.includes('..')) continue;
+        const targetOut = path.join(cacheDir, normalizedKey);
+        fs.mkdirSync(path.dirname(targetOut), { recursive: true });
+        fs.writeFileSync(targetOut, Buffer.from(bytes));
+      }
+    }
+
     const assetStatuses: Record<string, AssetAvailabilityInfo> = {};
     for (const [id, asset] of Object.entries(project.assets)) {
       if (asset.packagedEntry && unzipped[asset.packagedEntry]) {
         const extractedPath = path.join(cacheDir, asset.packagedEntry);
-        fs.mkdirSync(path.dirname(extractedPath), { recursive: true });
-        fs.writeFileSync(extractedPath, Buffer.from(unzipped[asset.packagedEntry]));
         asset.absolutePath = extractedPath;
         asset.relativePath = path.basename(extractedPath);
         assetStatuses[id] = {
           assetId: id,
           online: true,
           resolvedPath: extractedPath,
-          dataUrl: buildAssetDataUrlIfImage(extractedPath, asset.mimeType),
+          dataUrl: buildAssetMediaUrl(extractedPath, asset.mimeType),
         };
       } else {
         assetStatuses[id] = {
@@ -665,4 +816,101 @@ export function saveUserPresetsToDisk(
   } catch {
     return false;
   }
+}
+
+export function loadUserExtraPresetsFromDisk(
+  storageFilePath: string,
+): UserExtraPresetsData {
+  try {
+    if (!fs.existsSync(storageFilePath)) {
+      return { easingPresets: [], animationPresets: [] };
+    }
+    const parsed = JSON.parse(fs.readFileSync(storageFilePath, 'utf8')) as Partial<UserExtraPresetsData>;
+    return {
+      easingPresets: Array.isArray(parsed.easingPresets) ? parsed.easingPresets : [],
+      animationPresets: Array.isArray(parsed.animationPresets) ? parsed.animationPresets : [],
+    };
+  } catch {
+    return { easingPresets: [], animationPresets: [] };
+  }
+}
+
+export function saveUserExtraPresetsToDisk(
+  storageFilePath: string,
+  data: UserExtraPresetsData,
+): boolean {
+  try {
+    fs.mkdirSync(path.dirname(storageFilePath), { recursive: true });
+    fs.writeFileSync(storageFilePath, JSON.stringify(data, null, 2), 'utf8');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function importScriptFiles(
+  filePaths: string[],
+  currentProjectPath?: string | null,
+): ImportedScriptFile[] {
+  const results: ImportedScriptFile[] = [];
+  for (const rawPath of filePaths) {
+    const absPath = path.resolve(rawPath);
+    if (!fs.existsSync(absPath)) continue;
+    const stat = fs.statSync(absPath);
+    if (!stat.isFile()) continue;
+
+    const sourceCode = fs.readFileSync(absPath, 'utf8');
+    const id = createId('ast');
+    const relPath = currentProjectPath
+      ? path.relative(path.dirname(currentProjectPath), absPath)
+      : path.basename(absPath);
+
+    const assetRecord: AssetRecord = {
+      id,
+      name: path.basename(absPath),
+      kind: 'script',
+      relativePath: relPath,
+      absolutePath: absPath,
+      mimeType: 'application/javascript',
+      byteSize: stat.size,
+    };
+
+    const status: AssetAvailabilityInfo = {
+      assetId: id,
+      online: true,
+      resolvedPath: absPath,
+    };
+
+    results.push({
+      fileName: path.basename(absPath),
+      filePath: absPath,
+      sourceCode,
+      assetRecord,
+      status,
+    });
+  }
+  return results;
+}
+
+export function listSampleScriptsFromDisk(
+  sampleDir: string,
+): SampleScriptFileInfo[] {
+  const results: SampleScriptFileInfo[] = [];
+  if (!fs.existsSync(sampleDir)) return results;
+  try {
+    const entries = fs.readdirSync(sampleDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isFile()) continue;
+      if (!entry.name.toLowerCase().endsWith('.js')) continue;
+      const fullPath = path.join(sampleDir, entry.name);
+      results.push({
+        fileName: entry.name,
+        filePath: fullPath,
+        sourceCode: fs.readFileSync(fullPath, 'utf8'),
+      });
+    }
+  } catch {
+    return results;
+  }
+  return results.sort((a, b) => a.fileName.localeCompare(b.fileName));
 }

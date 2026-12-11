@@ -1,11 +1,19 @@
 import React, { useRef } from 'react';
+import { Download, Sparkles, Upload } from 'lucide-react';
 import { BezierEasingSpec } from '@shared/schema/project';
+import {
+  buildEasingPresetExchange,
+  createCustomEasingPreset,
+  parsePresetExchangeJson,
+  serializePresetExchangeJson,
+} from '@shared/schema/presets';
 import {
   createEasingFromPreset,
   evaluateEasing,
 } from '@shared/math/easing';
 import { ScrubNumberInput } from '@renderer/components/common/ScrubNumberInput';
 import { useProjectStore } from '@renderer/store/projectStore';
+import { useUIStore } from '@renderer/store/uiStore';
 
 export interface BezierGraphEditorProps {
   easing: BezierEasingSpec;
@@ -306,6 +314,93 @@ export const BezierGraphEditor: React.FC<BezierGraphEditorProps> = ({
             }
             testId="scrub-bezier-y2"
           />
+        </div>
+
+        <div style={{ display: 'flex', gap: 4 }}>
+          <button
+            className="slv-btn"
+            style={{ flex: 1, height: 22, padding: '0 6px', fontSize: 10 }}
+            title="Save Easing Curve to Easing Presets"
+            onClick={() => {
+              const label = `Easing (${easing.x1.toFixed(2)}, ${easing.y1.toFixed(2)}, ${easing.x2.toFixed(2)}, ${easing.y2.toFixed(2)})`;
+              const saved = useProjectStore
+                .getState()
+                .saveCustomEasingPreset(label, easing);
+              useUIStore
+                .getState()
+                .setStatusMessage(`Saved easing preset "${saved.name}"`);
+            }}
+            data-testid="btn-bezier-save-preset"
+          >
+            <Sparkles size={10} />
+            <span>Save</span>
+          </button>
+          <button
+            className="slv-btn slv-btn-icon"
+            style={{ height: 22, minWidth: 24, padding: 0 }}
+            title="Export Easing Curve as JSON"
+            onClick={() => {
+              if (!window.slivieApi) return;
+              const prs = createCustomEasingPreset(
+                `Easing_${easing.preset}`,
+                easing,
+              );
+              const jsonContent = serializePresetExchangeJson(
+                buildEasingPresetExchange(prs),
+              );
+              void window.slivieApi
+                .exportJsonPresetFile({
+                  suggestedName: `easing_${easing.preset}`,
+                  jsonContent,
+                })
+                .then((res) => {
+                  if (!res.canceled && res.filePath) {
+                    useUIStore
+                      .getState()
+                      .setStatusMessage(
+                        `Exported easing JSON: ${res.filePath}`,
+                      );
+                  }
+                });
+            }}
+            data-testid="btn-bezier-export-json"
+          >
+            <Download size={10} />
+          </button>
+          <button
+            className="slv-btn slv-btn-icon"
+            style={{ height: 22, minWidth: 24, padding: 0 }}
+            title="Import Easing Curve from JSON"
+            onClick={() => {
+              if (!window.slivieApi) return;
+              void window.slivieApi.importJsonPresetFile().then((res) => {
+                if (res.canceled || res.error || !res.jsonContent) return;
+                try {
+                  const parsed = parsePresetExchangeJson(res.jsonContent);
+                  if (parsed.easingPresets.length > 0) {
+                    onChange(parsed.easingPresets[0].easing);
+                    useProjectStore
+                      .getState()
+                      .importPresetJsonText(res.jsonContent);
+                    useUIStore
+                      .getState()
+                      .setStatusMessage(
+                        `Applied imported easing "${parsed.easingPresets[0].name}"`,
+                      );
+                  }
+                } catch (err) {
+                  useUIStore
+                    .getState()
+                    .setStatusMessage(
+                      `Easing import failed: ${err instanceof Error ? err.message : String(err)}`,
+                    );
+                }
+              });
+            }}
+            data-testid="btn-bezier-import-json"
+          >
+            <Upload size={10} />
+          </button>
         </div>
       </div>
     </div>

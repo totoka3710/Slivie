@@ -77,6 +77,9 @@ export const App: React.FC = () => {
         void window.slivieApi.loadUserPresets().then((presets) => {
           useProjectStore.getState().setUserPresets(presets);
         });
+        void window.slivieApi.loadUserExtraPresets().then((extra) => {
+          useProjectStore.getState().setUserExtraPresets(extra);
+        });
       }
     }
 

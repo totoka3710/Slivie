@@ -126,10 +126,36 @@ export interface ScriptParamDefinition {
   defaultValue: number | boolean | string;
 }
 
+export interface EasingPreset {
+  id: string;
+  name: string;
+  createdAt?: string;
+  easing: BezierEasingSpec;
+}
+
+export interface AnimationClipPreset {
+  id: string;
+  name: string;
+  createdAt?: string;
+  duration: number;
+  staggerSeconds: number;
+  interpolationMode: 'to' | 'by';
+  byOperation?: 'add' | 'multiply';
+  loopUntilNextAP: boolean;
+  byWave?: {
+    enabled: boolean;
+    waveform: 'sine' | 'cosine' | 'triangle' | 'sawtooth';
+    frequencyHz: number;
+  };
+  channels: PropertyChannel[];
+}
+
 export interface ScriptRegistration {
   id: string;
   name: string;
+  description?: string;
   assetId?: string;
+  sourcePath?: string;
   sourceCode: string;
   targets: string[];
   params: ScriptParamDefinition[];
@@ -531,6 +557,8 @@ export interface SlivieProject {
   settings: ProjectSettings;
   assets: Record<string, AssetRecord>;
   materialPresets: MaterialPreset[];
+  easingPresets?: EasingPreset[];
+  animationPresets?: AnimationClipPreset[];
   scripts: ScriptRegistration[];
   cameras: Record<string, CameraNode>;
   objects: Record<string, SceneObject>;
@@ -672,6 +700,8 @@ export const SlivieProjectSchema = z.object({
   settings: ProjectSettingsSchema,
   assets: z.record(z.string(), AssetRecordSchema),
   materialPresets: z.array(z.any()),
+  easingPresets: z.array(z.any()).optional().default([]),
+  animationPresets: z.array(z.any()).optional().default([]),
   scripts: z.array(z.any()),
   cameras: z.record(z.string(), z.any()),
   objects: z.record(z.string(), z.any()),
@@ -900,6 +930,99 @@ export function createImageObject(params: {
       height: params.height ?? 360,
     }),
     material: createDefaultMaterial('#ffffff', 0, false),
+    scriptEffects: [],
+  };
+}
+
+export function createVideoObject(params: {
+  id?: string;
+  name?: string;
+  assetId: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  duration?: number;
+  cornerRadius?: number;
+  parentId?: string | null;
+}): VideoObject {
+  const id = params.id ?? createId('vid');
+  return {
+    id,
+    name: params.name ?? 'Video Layer',
+    type: 'video',
+    assetId: params.assetId,
+    trimIn: 0,
+    trimOut: params.duration && params.duration > 0 ? params.duration : 0,
+    loop: false,
+    muted: false,
+    playbackRate: 1,
+    volume: 1,
+    cornerRadius: params.cornerRadius ?? 0,
+    parentId: params.parentId ?? null,
+    space: 'world',
+    visible: true,
+    locked: false,
+    clipContent: false,
+    render3d: {
+      backfaceMode: 'mirror',
+      autoFlipCoplanarOrder: true,
+    },
+    transform: createDefaultTransform({
+      x: params.x ?? 960,
+      y: params.y ?? 540,
+      width: params.width ?? 720,
+      height: params.height ?? 405,
+    }),
+    material: createDefaultMaterial('#ffffff', 0, false),
+    scriptEffects: [],
+  };
+}
+
+export function createModel3DObject(params: {
+  id?: string;
+  name?: string;
+  assetId: string;
+  x?: number;
+  y?: number;
+  z?: number;
+  width?: number;
+  height?: number;
+  parentId?: string | null;
+}): Model3DObject {
+  const id = params.id ?? createId('m3d');
+  const mat = createDefaultMaterial('#0f172a', 0, false);
+  mat.fill = { type: 'none' };
+  return {
+    id,
+    name: params.name ?? '3D Model',
+    type: 'model3d',
+    assetId: params.assetId,
+    lighting: {
+      ambientColor: '#ffffff',
+      ambientIntensity: 0.35,
+      directionalColor: '#ffffff',
+      directionalIntensity: 1.15,
+      lightAzimuth: 35,
+      lightElevation: 35,
+    },
+    parentId: params.parentId ?? null,
+    space: 'world',
+    visible: true,
+    locked: false,
+    clipContent: false,
+    render3d: {
+      backfaceMode: 'mirror',
+      autoFlipCoplanarOrder: true,
+    },
+    transform: createDefaultTransform({
+      x: params.x ?? 960,
+      y: params.y ?? 540,
+      z: params.z ?? 0,
+      width: params.width ?? 480,
+      height: params.height ?? 480,
+    }),
+    material: mat,
     scriptEffects: [],
   };
 }
@@ -1436,6 +1559,8 @@ export function createDefaultProject(name = 'Untitled Project'): SlivieProject {
     },
     assets: {},
     materialPresets: [],
+    easingPresets: [],
+    animationPresets: [],
     scripts: [],
     cameras: {
       [mainCamId]: defaultCamera,

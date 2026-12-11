@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Diamond,
+  Download,
   Layers,
   Plus,
   Repeat,
@@ -15,7 +16,14 @@ import { PaneHeader } from '@renderer/components/floating/PaneHeader';
 import { BezierGraphEditor } from '@renderer/components/timeline/BezierGraphEditor';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { useUIStore } from '@renderer/store/uiStore';
-import { BUILTIN_MATERIAL_PRESETS } from '@shared/schema/presets';
+import {
+  buildAnimationPresetExchange,
+  buildGlassPresetExchange,
+  BUILTIN_MATERIAL_PRESETS,
+  createCustomAnimationPreset,
+  createCustomPresetFromMaterial,
+  serializePresetExchangeJson,
+} from '@shared/schema/presets';
 import {
   AnimationClip,
   CameraClip,
@@ -34,6 +42,12 @@ import {
   TextAdvancedSection,
   VectorShapeAdvancedSection,
 } from './Phase4AInspectorSections';
+import {
+  ImageAdvancedSection,
+  Model3DAdvancedSection,
+  ScriptEffectsInspectorSection,
+  VideoAdvancedSection,
+} from './Phase4BInspectorSections';
 
 export interface InspectorPaneProps {
   isFloatingWindow?: boolean;
@@ -1048,7 +1062,59 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                         data-testid="btn-inspector-expand-drawer"
                       >
                         <Sliders size={12} />
-                        <span>Open Timeline Graph Drawer</span>
+                        <span>Graph Drawer</span>
+                      </button>
+                      <button
+                        className="slv-btn"
+                        title="Save Animation Clip as Reusable Preset"
+                        onClick={() => {
+                          const prs = useProjectStore
+                            .getState()
+                            .saveCustomAnimationPreset(
+                              selectedClip.name,
+                              selectedClip,
+                            );
+                          useUIStore
+                            .getState()
+                            .setStatusMessage(
+                              `Saved animation preset "${prs.name}"`,
+                            );
+                        }}
+                        data-testid="btn-anim-save-preset"
+                      >
+                        <Sparkles size={11} />
+                        <span>Preset</span>
+                      </button>
+                      <button
+                        className="slv-btn slv-btn-icon"
+                        title="Export Animation Clip Configuration as JSON"
+                        onClick={() => {
+                          if (!window.slivieApi) return;
+                          const preset = createCustomAnimationPreset(
+                            selectedClip.name,
+                            selectedClip,
+                          );
+                          const jsonContent = serializePresetExchangeJson(
+                            buildAnimationPresetExchange(preset),
+                          );
+                          void window.slivieApi
+                            .exportJsonPresetFile({
+                              suggestedName: `${selectedClip.name}_anim`,
+                              jsonContent,
+                            })
+                            .then((res) => {
+                              if (!res.canceled && res.filePath) {
+                                useUIStore
+                                  .getState()
+                                  .setStatusMessage(
+                                    `Exported animation preset JSON: ${res.filePath}`,
+                                  );
+                              }
+                            });
+                        }}
+                        data-testid="btn-anim-export-json"
+                      >
+                        <Download size={12} />
                       </button>
                       <button
                         className="slv-btn slv-btn-danger"
@@ -1209,6 +1275,36 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                             {p.group}: {p.label}
                           </option>
                         ))}
+                        {(() => {
+                          const targetObj = selectedClip.targetObjectIds[0]
+                            ? project.objects[selectedClip.targetObjectIds[0]]
+                            : undefined;
+                          if (!targetObj || targetObj.scriptEffects.length === 0) {
+                            return null;
+                          }
+                          const items: React.ReactNode[] = [];
+                          for (const eff of targetObj.scriptEffects) {
+                            const scr = project.scripts.find(
+                              (s) => s.id === eff.scriptId,
+                            );
+                            if (!scr) continue;
+                            for (const p of scr.params) {
+                              if (
+                                p.control === 'slider' ||
+                                p.control === 'number' ||
+                                p.control === 'color'
+                              ) {
+                                const propPath = `scriptEffects.${eff.id}.params.${p.key}`;
+                                items.push(
+                                  <option key={propPath} value={propPath}>
+                                    Script ({scr.name}): {p.label}
+                                  </option>,
+                                );
+                              }
+                            }
+                          }
+                          return items;
+                        })()}
                       </select>
                       <button
                         className="slv-btn"
@@ -2502,105 +2598,43 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                 />
               )}
 
-            {/* Image Grading & Media Offline Section */}
-            {selectedObj.type === 'image' && (
-              <div className="slv-section">
-                <div className="slv-section-header">
-                  <span>Image Source & Grading</span>
-                  <span
-                    className={`slv-badge ${
-                      assetStatuses[selectedObj.assetId]?.online
-                        ? 'slv-badge-online'
-                        : 'slv-badge-offline'
-                    }`}
-                  >
-                    {assetStatuses[selectedObj.assetId]?.online
-                      ? 'ONLINE'
-                      : 'MEDIA OFFLINE'}
-                  </span>
-                </div>
-                <div className="slv-section-content">
-                  {!assetStatuses[selectedObj.assetId]?.online && (
-                    <button
-                      className="slv-btn slv-btn-danger"
-                      onClick={() =>
-                        useUIStore.getState().openDialog('relinkMedia')
-                      }
-                      data-testid="btn-inspector-relink"
-                    >
-                      Relink Missing Source File...
-                    </button>
-                  )}
-                  <ScrubNumberInput
-                    label="Corner Radius"
-                    value={selectedObj.cornerRadius}
-                    min={0}
-                    max={400}
-                    step={1}
-                    unit="px"
-                    onChange={(cornerRadius, tx) =>
-                      useProjectStore
-                        .getState()
-                        .updateImageProps(selectedObj.id, { cornerRadius }, tx)
-                    }
-                  />
-                  <div className="slv-grid-2">
-                    <ScrubNumberInput
-                      label="Bright"
-                      value={selectedObj.grading.brightness}
-                      min={-1}
-                      max={1}
-                      step={0.02}
-                      decimals={2}
-                      onChange={(brightness, tx) =>
-                        useProjectStore
-                          .getState()
-                          .updateImageProps(selectedObj.id, { brightness }, tx)
-                      }
-                    />
-                    <ScrubNumberInput
-                      label="Contrast"
-                      value={selectedObj.grading.contrast}
-                      min={0}
-                      max={3}
-                      step={0.02}
-                      decimals={2}
-                      onChange={(contrast, tx) =>
-                        useProjectStore
-                          .getState()
-                          .updateImageProps(selectedObj.id, { contrast }, tx)
-                      }
-                    />
-                    <ScrubNumberInput
-                      label="Sat"
-                      value={selectedObj.grading.saturation}
-                      min={0}
-                      max={3}
-                      step={0.02}
-                      decimals={2}
-                      onChange={(saturation, tx) =>
-                        useProjectStore
-                          .getState()
-                          .updateImageProps(selectedObj.id, { saturation }, tx)
-                      }
-                    />
-                    <ScrubNumberInput
-                      label="Mono"
-                      value={selectedObj.grading.grayscale}
-                      min={0}
-                      max={1}
-                      step={0.02}
-                      decimals={2}
-                      onChange={(grayscale, tx) =>
-                        useProjectStore
-                          .getState()
-                          .updateImageProps(selectedObj.id, { grayscale }, tx)
-                      }
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
+            {/* Phase 4B Image Advanced Editing (Crop, Corner Radius, Grading + Hue, Chroma Key) */}
+            {selectedObj.type === 'image' &&
+              evaluatedObj &&
+              evaluatedObj.type === 'image' && (
+                <ImageAdvancedSection
+                  selectedObj={selectedObj}
+                  evaluatedObj={evaluatedObj}
+                  asset={project.assets[selectedObj.assetId]}
+                  assetStatus={assetStatuses[selectedObj.assetId]}
+                  currentTime={currentTime}
+                />
+              )}
+
+            {/* Phase 4B Video Object Inspector (Trim, Loop, Mute, Volume, Speed, Corner Radius) */}
+            {selectedObj.type === 'video' &&
+              evaluatedObj &&
+              evaluatedObj.type === 'video' && (
+                <VideoAdvancedSection
+                  selectedObj={selectedObj}
+                  evaluatedObj={evaluatedObj}
+                  asset={project.assets[selectedObj.assetId]}
+                  assetStatus={assetStatuses[selectedObj.assetId]}
+                />
+              )}
+
+            {/* Phase 4B 3D Model (.glb / .gltf) Inspector & Keyframable Lighting */}
+            {selectedObj.type === 'model3d' &&
+              evaluatedObj &&
+              evaluatedObj.type === 'model3d' && (
+                <Model3DAdvancedSection
+                  selectedObj={selectedObj}
+                  evaluatedObj={evaluatedObj}
+                  asset={project.assets[selectedObj.assetId]}
+                  assetStatus={assetStatuses[selectedObj.assetId]}
+                  currentTime={currentTime}
+                />
+              )}
 
             {/* Base Fill, Opacity & Stroke */}
             <div className="slv-section">
@@ -2628,7 +2662,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                   testId="scrub-layer-opacity"
                 />
 
-                {selectedObj.type !== 'image' && (
+                {selectedObj.type !== 'image' && selectedObj.type !== 'video' && (
                   <>
                     <div className="slv-row">
                       <span>Base Fill</span>
@@ -2953,16 +2987,50 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                   />
                   <span>Backdrop Blur & Liquid Glass</span>
                 </label>
-                <button
-                  className="slv-btn"
-                  style={{ height: 22, padding: '0 6px', fontSize: 10.5 }}
-                  onClick={() => useUIStore.getState().openDialog('savePreset')}
-                  title="Save current material as My Preset"
-                  data-testid="btn-inspector-save-preset"
-                >
-                  <Sparkles size={11} />
-                  <span>Save</span>
-                </button>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  <button
+                    className="slv-btn"
+                    style={{ height: 22, padding: '0 6px', fontSize: 10.5 }}
+                    onClick={() => useUIStore.getState().openDialog('savePreset')}
+                    title="Save current material as My Preset"
+                    data-testid="btn-inspector-save-preset"
+                  >
+                    <Sparkles size={11} />
+                    <span>Save</span>
+                  </button>
+                  <button
+                    className="slv-btn slv-btn-icon"
+                    style={{ height: 22, minWidth: 22, padding: 0 }}
+                    title="Export Current Liquid Glass Material as JSON"
+                    onClick={() => {
+                      if (!window.slivieApi) return;
+                      const preset = createCustomPresetFromMaterial(
+                        `${selectedObj.name} Glass`,
+                        selectedObj.material,
+                      );
+                      const jsonContent = serializePresetExchangeJson(
+                        buildGlassPresetExchange(preset),
+                      );
+                      void window.slivieApi
+                        .exportJsonPresetFile({
+                          suggestedName: `${selectedObj.name}_glass`,
+                          jsonContent,
+                        })
+                        .then((res) => {
+                          if (!res.canceled && res.filePath) {
+                            useUIStore
+                              .getState()
+                              .setStatusMessage(
+                                `Exported Liquid Glass JSON: ${res.filePath}`,
+                              );
+                          }
+                        });
+                    }}
+                    data-testid="btn-inspector-export-glass-json"
+                  >
+                    <Download size={11} />
+                  </button>
+                </div>
               </div>
 
               <div className="slv-section-content">
@@ -3229,6 +3297,15 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                 />
               </div>
             </div>
+
+            {/* Phase 4B Level 2 External Script Effects (Auto-Generated Parameter UI) */}
+            <ScriptEffectsInspectorSection
+              selectedObj={selectedObj}
+              evaluatedObj={evaluatedObj}
+              scripts={project.scripts}
+              scriptErrors={evaluatedScene.scriptErrors}
+              currentTime={currentTime}
+            />
           </>
         )}
       </div>

@@ -1,15 +1,20 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BarChart3,
+  Box,
   Code2,
   Copy,
+  Download,
   Eye,
   EyeOff,
+  FileCode2,
+  Film,
   FolderSearch,
   Frame,
   Image as ImageIcon,
   Layers,
   Lock,
+  Play,
   Plus,
   Scissors,
   Sigma,
@@ -18,14 +23,31 @@ import {
   Trash2,
   Type,
   Unlock,
+  Upload,
   Video,
   Volume2,
 } from 'lucide-react';
 import { PaneHeader } from '@renderer/components/floating/PaneHeader';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { useUIStore } from '@renderer/store/uiStore';
-import { BUILTIN_MATERIAL_PRESETS } from '@shared/schema/presets';
-import { SceneObject } from '@shared/schema/project';
+import {
+  buildAnimationPresetExchange,
+  buildBundlePresetExchange,
+  buildEasingPresetExchange,
+  buildGlassPresetExchange,
+  BUILTIN_MATERIAL_PRESETS,
+  serializePresetExchangeJson,
+} from '@shared/schema/presets';
+import {
+  AnimationClipPreset,
+  EasingPreset,
+  SceneObject,
+} from '@shared/schema/project';
+import {
+  BUILTIN_SAMPLE_SCRIPTS,
+  SampleScriptDescriptor,
+} from '@shared/script/builtinSampleScripts';
+import { createScriptRegistrationFromSource } from '@shared/script/scriptEngine';
 import { evaluateCameraStateAtTime } from '@renderer/engine/evaluator/TimelineEvaluator';
 import { resolveEffectiveObjectSpace } from '@shared/math/math3d';
 
@@ -39,6 +61,45 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
   const project = useProjectStore((s) => s.project);
   const assetStatuses = useProjectStore((s) => s.assetStatuses);
   const userPresets = useProjectStore((s) => s.userPresets);
+  const userEasingPresets = useProjectStore((s) => s.userEasingPresets);
+  const userAnimationPresets = useProjectStore((s) => s.userAnimationPresets);
+
+  const [diskSampleScripts, setDiskSampleScripts] = useState<
+    SampleScriptDescriptor[]
+  >(BUILTIN_SAMPLE_SCRIPTS);
+
+  useEffect(() => {
+    if (!window.slivieApi?.listSampleScripts) return;
+    let cancelled = false;
+    void window.slivieApi.listSampleScripts().then((files) => {
+      if (cancelled || !files || files.length === 0) return;
+      const merged = new Map<string, SampleScriptDescriptor>();
+      for (const b of BUILTIN_SAMPLE_SCRIPTS) {
+        merged.set(b.fileName, b);
+      }
+      for (const f of files) {
+        const existing = merged.get(f.fileName);
+        const stableId =
+          existing?.id ??
+          `sample_${f.fileName.replace(/[^a-zA-Z0-9_]/g, '_')}`;
+        merged.set(f.fileName, {
+          id: stableId,
+          fileName: f.fileName,
+          sourceCode: f.sourceCode,
+          registration: createScriptRegistrationFromSource({
+            id: stableId,
+            sourceCode: f.sourceCode,
+            fallbackName: f.fileName.replace(/(\.slv)?\.js$/i, ''),
+            sourcePath: f.filePath,
+          }),
+        });
+      }
+      setDiskSampleScripts(Array.from(merged.values()));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const activeTab = useUIStore((s) => s.leftPaneTab);
   const selectedObjectIds = useUIStore((s) => s.selectedObjectIds);
@@ -89,6 +150,76 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
     if (createdIds.length > 0) {
       useUIStore.getState().selectObjects([createdIds[0]]);
     }
+  };
+
+  const handleImportPresetJson = async (): Promise<void> => {
+    if (!window.slivieApi) return;
+    const res = await window.slivieApi.importJsonPresetFile();
+    if (res.canceled) return;
+    if (res.error || !res.jsonContent) {
+      useUIStore
+        .getState()
+        .setStatusMessage(`Preset import failed: ${res.error ?? 'Empty file'}`);
+      return;
+    }
+    try {
+      const summary = useProjectStore
+        .getState()
+        .importPresetJsonText(res.jsonContent);
+      useUIStore
+        .getState()
+        .setStatusMessage(
+          `Imported JSON presets: ${summary.materialCount} Glass, ${summary.easingCount} Easing, ${summary.animationCount} Animation`,
+        );
+    } catch (err) {
+      useUIStore
+        .getState()
+        .setStatusMessage(
+          `Invalid preset JSON: ${err instanceof Error ? err.message : String(err)}`,
+        );
+    }
+  };
+
+  const handleExportPresetJson = async (
+    suggestedName: string,
+    jsonContent: string,
+  ): Promise<void> => {
+    if (!window.slivieApi) return;
+    const res = await window.slivieApi.exportJsonPresetFile({
+      suggestedName,
+      jsonContent,
+    });
+    if (res.canceled) return;
+    if (res.error) {
+      useUIStore.getState().setStatusMessage(`Export failed: ${res.error}`);
+    } else if (res.filePath) {
+      useUIStore
+        .getState()
+        .setStatusMessage(`Exported preset JSON: ${res.filePath}`);
+    }
+  };
+
+  const handleImportScript = async (): Promise<void> => {
+    if (!window.slivieApi) return;
+    const pState = useProjectStore.getState();
+    const res = await window.slivieApi.importScriptDialog({
+      currentProjectPath: pState.currentFilePath,
+    });
+    if (res.canceled || !res.scripts || res.scripts.length === 0) return;
+    const loadedNames: string[] = [];
+    for (const item of res.scripts) {
+      const reg = pState.registerScriptFromSource({
+        sourceCode: item.sourceCode,
+        fallbackName: item.fileName.replace(/(\.slv)?\.js$/i, ''),
+        assetRecord: item.assetRecord,
+        status: item.status,
+        sourcePath: item.filePath,
+      });
+      loadedNames.push(reg.name);
+    }
+    useUIStore
+      .getState()
+      .setStatusMessage(`Loaded external script(s): ${loadedNames.join(', ')}`);
   };
 
   const renderTreeNodes = (
@@ -150,6 +281,10 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
               <Frame size={13} color="var(--accent)" />
             ) : obj.type === 'image' ? (
               <ImageIcon size={13} />
+            ) : obj.type === 'video' ? (
+              <Film size={13} color="#f472b6" />
+            ) : obj.type === 'model3d' ? (
+              <Box size={13} color="#2dd4bf" />
             ) : obj.type === 'text' ? (
               <Type size={13} color="#38bdf8" />
             ) : obj.type === 'math' ? (
@@ -189,6 +324,19 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
             {obj.material.glass.enabled && (
               <span className="slv-badge slv-badge-glass" title="Liquid Glass Enabled">
                 Glass
+              </span>
+            )}
+            {obj.scriptEffects.some((e) => e.enabled) && (
+              <span
+                className="slv-badge"
+                style={{
+                  background: 'rgba(167, 139, 250, 0.22)',
+                  color: '#c4b5fd',
+                }}
+                title="External Script Effect Active"
+                data-testid={`outliner-script-badge-${obj.id}`}
+              >
+                FX
               </span>
             )}
             {obj.clipContent && (
@@ -247,7 +395,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
     });
   };
 
-  // Merge userPresets & project.materialPresets deduplicated by id
+  // Merge userPresets & project presets deduplicated by id
   const customPresetMap = new Map<string, (typeof BUILTIN_MATERIAL_PRESETS)[0]>();
   for (const p of userPresets) {
     if (!p.builtIn) customPresetMap.set(p.id, p);
@@ -256,6 +404,27 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
     if (!p.builtIn) customPresetMap.set(p.id, p);
   }
   const customPresets = Array.from(customPresetMap.values());
+
+  const easingPresetMap = new Map<string, EasingPreset>();
+  for (const p of userEasingPresets) easingPresetMap.set(p.id, p);
+  for (const p of project.easingPresets ?? []) easingPresetMap.set(p.id, p);
+  const allEasingPresets = Array.from(easingPresetMap.values());
+
+  const animPresetMap = new Map<string, AnimationClipPreset>();
+  for (const p of userAnimationPresets) animPresetMap.set(p.id, p);
+  for (const p of project.animationPresets ?? []) animPresetMap.set(p.id, p);
+  const allAnimPresets = Array.from(animPresetMap.values());
+
+  const selectedClipForPreset =
+    selectedClipIds.length > 0 ? project.clips[selectedClipIds[0]] : undefined;
+  const selectedAnimClip =
+    selectedClipForPreset?.kind === 'animation'
+      ? selectedClipForPreset
+      : undefined;
+  const selectedCamClip =
+    selectedClipForPreset?.kind === 'camera'
+      ? selectedClipForPreset
+      : undefined;
 
   return (
     <aside
@@ -295,6 +464,13 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
           data-testid="tab-presets"
         >
           Presets
+        </button>
+        <button
+          className={`slv-tab ${activeTab === 'scripts' ? 'active' : ''}`}
+          onClick={() => useUIStore.getState().setLeftPaneTab('scripts')}
+          data-testid="tab-scripts"
+        >
+          Scripts
         </button>
       </div>
 
@@ -559,6 +735,42 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                             Place on Canvas
                           </button>
                         )}
+                        {asset.kind === 'video' && (
+                          <button
+                            className="slv-btn"
+                            style={{ flex: 1, height: 24 }}
+                            onClick={() => {
+                              const id = useProjectStore
+                                .getState()
+                                .addVideoObjectFromAsset(asset.id);
+                              if (id) {
+                                useUIStore.getState().selectObjects([id]);
+                              }
+                            }}
+                            data-testid={`btn-place-video-${asset.id}`}
+                          >
+                            <Film size={12} />
+                            <span>Place Video</span>
+                          </button>
+                        )}
+                        {asset.kind === 'model3d' && (
+                          <button
+                            className="slv-btn"
+                            style={{ flex: 1, height: 24 }}
+                            onClick={() => {
+                              const id = useProjectStore
+                                .getState()
+                                .addModel3DObjectFromAsset(asset.id);
+                              if (id) {
+                                useUIStore.getState().selectObjects([id]);
+                              }
+                            }}
+                            data-testid={`btn-place-model3d-${asset.id}`}
+                          >
+                            <Box size={12} />
+                            <span>Place 3D Model</span>
+                          </button>
+                        )}
                         {asset.kind === 'audio' && (
                           <button
                             className="slv-btn"
@@ -601,8 +813,40 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
 
         {activeTab === 'presets' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {/* JSON Preset Exchange Toolbar (SPEC.md §6.3) */}
+            <div className="slv-row" style={{ gap: 4 }}>
+              <button
+                className="slv-btn slv-btn-primary"
+                style={{ flex: 1 }}
+                onClick={() => void handleImportPresetJson()}
+                data-testid="btn-import-preset-json"
+              >
+                <Upload size={12} />
+                <span>Import JSON</span>
+              </button>
+              <button
+                className="slv-btn"
+                title="Export All Custom Presets as JSON Bundle"
+                onClick={() => {
+                  const json = serializePresetExchangeJson(
+                    buildBundlePresetExchange({
+                      name: `${project.meta.name} Presets`,
+                      materialPresets: customPresets,
+                      easingPresets: allEasingPresets,
+                      animationPresets: allAnimPresets,
+                    }),
+                  );
+                  void handleExportPresetJson(`${project.meta.name}_bundle`, json);
+                }}
+                data-testid="btn-export-bundle-json"
+              >
+                <Download size={12} />
+                <span>Export All</span>
+              </button>
+            </div>
+
             <button
-              className="slv-btn slv-btn-primary"
+              className="slv-btn"
               disabled={selectedObjectIds.length === 0}
               onClick={() => useUIStore.getState().openDialog('savePreset')}
               data-testid="btn-save-my-preset"
@@ -612,7 +856,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
             </button>
 
             <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>
-              Built-in Standard Presets
+              Built-in Liquid Glass Presets
             </div>
             {BUILTIN_MATERIAL_PRESETS.map((preset) => (
               <div
@@ -623,9 +867,10 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                   background: 'var(--bg-elevated)',
                   border: '1px solid var(--border-subtle)',
                   borderRadius: 6,
+                  gap: 4,
                 }}
               >
-                <div>
+                <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 600 }}>{preset.name}</div>
                   <div style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
                     Blur {preset.material.glass.backdropBlur}px · Refract{' '}
@@ -644,6 +889,19 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                 >
                   Apply
                 </button>
+                <button
+                  className="slv-btn slv-btn-icon"
+                  title="Export Liquid Glass Preset JSON"
+                  onClick={() => {
+                    const json = serializePresetExchangeJson(
+                      buildGlassPresetExchange(preset),
+                    );
+                    void handleExportPresetJson(preset.name, json);
+                  }}
+                  data-testid={`btn-export-glass-preset-${preset.id}`}
+                >
+                  <Download size={12} />
+                </button>
               </div>
             ))}
 
@@ -652,14 +910,14 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                 fontSize: 11,
                 fontWeight: 600,
                 color: 'var(--text-secondary)',
-                marginTop: 6,
+                marginTop: 4,
               }}
             >
-              My Presets ({customPresets.length})
+              My Liquid Glass Presets ({customPresets.length})
             </div>
             {customPresets.length === 0 ? (
               <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                Adjust Liquid Glass parameters in Inspector and click &quot;Save Selected as My Preset&quot; to reuse across projects.
+                Save selected Liquid Glass settings or import a JSON preset file.
               </div>
             ) : (
               customPresets.map((preset) => (
@@ -671,6 +929,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                     background: 'var(--bg-elevated)',
                     border: '1px solid var(--border-subtle)',
                     borderRadius: 6,
+                    gap: 4,
                   }}
                   data-testid={`custom-preset-${preset.id}`}
                 >
@@ -695,6 +954,19 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                   </button>
                   <button
                     className="slv-btn slv-btn-icon"
+                    title="Export Liquid Glass Preset JSON"
+                    onClick={() => {
+                      const json = serializePresetExchangeJson(
+                        buildGlassPresetExchange(preset),
+                      );
+                      void handleExportPresetJson(preset.name, json);
+                    }}
+                    data-testid={`btn-export-glass-preset-${preset.id}`}
+                  >
+                    <Download size={12} />
+                  </button>
+                  <button
+                    className="slv-btn slv-btn-icon"
                     onClick={() =>
                       useProjectStore.getState().deleteCustomPreset(preset.id)
                     }
@@ -705,6 +977,489 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                 </div>
               ))
             )}
+
+            {/* Easing JSON Presets (SPEC.md §6.3) */}
+            <div
+              className="slv-row"
+              style={{
+                marginTop: 6,
+                paddingTop: 6,
+                borderTop: '1px solid var(--border-subtle)',
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 11,
+                  fontWeight: 600,
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                Easing Presets ({allEasingPresets.length})
+              </span>
+              <button
+                className="slv-btn"
+                style={{ height: 22, padding: '0 6px', fontSize: 10.5 }}
+                disabled={!selectedAnimClip && !selectedCamClip}
+                onClick={() => {
+                  const targetEasing = selectedAnimClip
+                    ? (selectedAnimClip.channels[0]?.keyframes[
+                        selectedAnimClip.channels[0].keyframes.length - 1
+                      ]?.easing ?? {
+                        preset: 'easeInOut' as const,
+                        x1: 0.42,
+                        y1: 0,
+                        x2: 0.58,
+                        y2: 1,
+                      })
+                    : selectedCamClip?.transitionIn.easing;
+                  if (!targetEasing) return;
+                  const saved = useProjectStore
+                    .getState()
+                    .saveCustomEasingPreset(
+                      `Easing ${allEasingPresets.length + 1}`,
+                      targetEasing,
+                    );
+                  useUIStore
+                    .getState()
+                    .setStatusMessage(`Saved easing preset "${saved.name}"`);
+                }}
+                data-testid="btn-save-easing-preset-left"
+              >
+                <Plus size={11} />
+                <span>Save</span>
+              </button>
+            </div>
+            {allEasingPresets.length === 0 ? (
+              <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                Save an easing curve from Bezier Graph Editor or import JSON.
+              </div>
+            ) : (
+              allEasingPresets.map((ep) => (
+                <div
+                  key={ep.id}
+                  className="slv-row"
+                  style={{
+                    padding: '5px 7px',
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 6,
+                    gap: 4,
+                  }}
+                  data-testid={`easing-preset-${ep.id}`}
+                >
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontWeight: 600,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {ep.name}
+                    </div>
+                    <div style={{ fontSize: 10, color: 'var(--text-secondary)' }}>
+                      ({ep.easing.x1.toFixed(2)}, {ep.easing.y1.toFixed(2)},{' '}
+                      {ep.easing.x2.toFixed(2)}, {ep.easing.y2.toFixed(2)})
+                    </div>
+                  </div>
+                  <button
+                    className="slv-btn"
+                    style={{ height: 22, padding: '0 6px', fontSize: 10.5 }}
+                    disabled={!selectedAnimClip && !selectedCamClip}
+                    onClick={() => {
+                      if (selectedAnimClip) {
+                        useProjectStore
+                          .getState()
+                          .applyEasingToClipOrKeyframe({
+                            clipId: selectedAnimClip.id,
+                            easing: ep.easing,
+                          });
+                      } else if (selectedCamClip) {
+                        useProjectStore
+                          .getState()
+                          .updateCameraClip(selectedCamClip.id, {
+                            transitionIn: {
+                              ...selectedCamClip.transitionIn,
+                              easing: ep.easing,
+                            },
+                          });
+                      }
+                      useUIStore
+                        .getState()
+                        .setStatusMessage(`Applied easing preset "${ep.name}"`);
+                    }}
+                    data-testid={`btn-apply-easing-preset-${ep.id}`}
+                  >
+                    Apply
+                  </button>
+                  <button
+                    className="slv-btn slv-btn-icon"
+                    style={{ height: 22, minWidth: 22, padding: 0 }}
+                    title="Export Easing Preset JSON"
+                    onClick={() => {
+                      const json = serializePresetExchangeJson(
+                        buildEasingPresetExchange(ep),
+                      );
+                      void handleExportPresetJson(ep.name, json);
+                    }}
+                    data-testid={`btn-export-easing-preset-${ep.id}`}
+                  >
+                    <Download size={11} />
+                  </button>
+                  <button
+                    className="slv-btn slv-btn-icon"
+                    style={{ height: 22, minWidth: 22, padding: 0 }}
+                    onClick={() =>
+                      useProjectStore.getState().deleteCustomEasingPreset(ep.id)
+                    }
+                    title="Delete Easing Preset"
+                  >
+                    <Trash2 size={11} />
+                  </button>
+                </div>
+              ))
+            )}
+
+            {/* Animation Clip JSON Presets (SPEC.md §6.3) */}
+            <div
+              className="slv-row"
+              style={{
+                marginTop: 6,
+                paddingTop: 6,
+                borderTop: '1px solid var(--border-subtle)',
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 11,
+                  fontWeight: 600,
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                Animation Presets ({allAnimPresets.length})
+              </span>
+              <button
+                className="slv-btn"
+                style={{ height: 22, padding: '0 6px', fontSize: 10.5 }}
+                disabled={!selectedAnimClip}
+                onClick={() => {
+                  if (!selectedAnimClip) return;
+                  const saved = useProjectStore
+                    .getState()
+                    .saveCustomAnimationPreset(
+                      selectedAnimClip.name,
+                      selectedAnimClip,
+                    );
+                  useUIStore
+                    .getState()
+                    .setStatusMessage(`Saved animation preset "${saved.name}"`);
+                }}
+                data-testid="btn-save-anim-preset-left"
+              >
+                <Plus size={11} />
+                <span>Save</span>
+              </button>
+            </div>
+            {allAnimPresets.length === 0 ? (
+              <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                Select an Animation Clip and click Save, or import JSON.
+              </div>
+            ) : (
+              allAnimPresets.map((ap) => (
+                <div
+                  key={ap.id}
+                  className="slv-row"
+                  style={{
+                    padding: '5px 7px',
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 6,
+                    gap: 4,
+                  }}
+                  data-testid={`anim-preset-${ap.id}`}
+                >
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontWeight: 600,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {ap.name}
+                    </div>
+                    <div style={{ fontSize: 10, color: 'var(--text-secondary)' }}>
+                      {ap.interpolationMode.toUpperCase()} · {ap.channels.length}ch ·{' '}
+                      {ap.duration.toFixed(1)}s
+                    </div>
+                  </div>
+                  <button
+                    className="slv-btn"
+                    style={{ height: 22, padding: '0 6px', fontSize: 10.5 }}
+                    disabled={selectedObjectIds.length === 0}
+                    onClick={() => {
+                      const cid = useProjectStore
+                        .getState()
+                        .applyAnimationPresetToObjects(
+                          ap.id,
+                          selectedObjectIds,
+                          currentTime,
+                        );
+                      if (cid) {
+                        useUIStore.getState().selectClips([cid], true);
+                        useUIStore.getState().setExpandedClipId(cid);
+                        useUIStore
+                          .getState()
+                          .setStatusMessage(
+                            `Applied animation preset "${ap.name}"`,
+                          );
+                      }
+                    }}
+                    data-testid={`btn-apply-anim-preset-${ap.id}`}
+                  >
+                    Apply
+                  </button>
+                  <button
+                    className="slv-btn slv-btn-icon"
+                    style={{ height: 22, minWidth: 22, padding: 0 }}
+                    title="Export Animation Preset JSON"
+                    onClick={() => {
+                      const json = serializePresetExchangeJson(
+                        buildAnimationPresetExchange(ap),
+                      );
+                      void handleExportPresetJson(ap.name, json);
+                    }}
+                    data-testid={`btn-export-anim-preset-${ap.id}`}
+                  >
+                    <Download size={11} />
+                  </button>
+                  <button
+                    className="slv-btn slv-btn-icon"
+                    style={{ height: 22, minWidth: 22, padding: 0 }}
+                    onClick={() =>
+                      useProjectStore
+                        .getState()
+                        .deleteCustomAnimationPreset(ap.id)
+                    }
+                    title="Delete Animation Preset"
+                  >
+                    <Trash2 size={11} />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {activeTab === 'scripts' && (
+          <div
+            style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+            data-testid="left-scripts-panel"
+          >
+            <button
+              className="slv-btn slv-btn-primary"
+              onClick={() => void handleImportScript()}
+              data-testid="btn-import-script"
+            >
+              <Upload size={13} />
+              <span>Import Script (.slv.js / .js)</span>
+            </button>
+
+            <div
+              style={{
+                fontSize: 11,
+                fontWeight: 600,
+                color: 'var(--text-secondary)',
+              }}
+            >
+              Project Scripts ({project.scripts.length})
+            </div>
+            {project.scripts.length === 0 ? (
+              <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                No scripts loaded in project yet. Load a sample script below or
+                import an external @slivie-script file.
+              </div>
+            ) : (
+              project.scripts.map((scr) => (
+                <div
+                  key={scr.id}
+                  className="slv-section"
+                  style={{ marginBottom: 0 }}
+                  data-testid={`project-script-card-${scr.id}`}
+                >
+                  <div className="slv-section-content" style={{ gap: 4 }}>
+                    <div className="slv-row">
+                      <span
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 5,
+                          minWidth: 0,
+                          flex: 1,
+                        }}
+                      >
+                        <FileCode2 size={12} color="#a78bfa" />
+                        <strong
+                          style={{
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {scr.name}
+                        </strong>
+                      </span>
+                      <span className="slv-badge slv-badge-glass">
+                        {scr.params.length} params
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 10, color: 'var(--text-secondary)' }}>
+                      Targets: {scr.targets.join(', ')}
+                    </div>
+                    <div className="slv-row" style={{ gap: 4 }}>
+                      <button
+                        className="slv-btn"
+                        style={{ flex: 1, height: 23, fontSize: 10.5 }}
+                        disabled={selectedObjectIds.length === 0}
+                        onClick={() => {
+                          const ids = useProjectStore
+                            .getState()
+                            .applyScriptToObjects(selectedObjectIds, scr.id);
+                          if (ids.length > 0) {
+                            useUIStore
+                              .getState()
+                              .setStatusMessage(
+                                `Applied script "${scr.name}" to ${ids.length} object(s)`,
+                              );
+                          }
+                        }}
+                        data-testid={`btn-apply-script-${scr.id}`}
+                      >
+                        <Play size={11} />
+                        <span>Apply to Selected</span>
+                      </button>
+                      <button
+                        className="slv-btn slv-btn-icon"
+                        style={{ height: 23, minWidth: 23, padding: 0 }}
+                        onClick={() =>
+                          useProjectStore
+                            .getState()
+                            .removeScriptRegistration(scr.id)
+                        }
+                        title="Remove Script from Project"
+                        data-testid={`btn-remove-script-${scr.id}`}
+                      >
+                        <Trash2 size={11} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+
+            <div
+              style={{
+                fontSize: 11,
+                fontWeight: 600,
+                color: 'var(--text-secondary)',
+                marginTop: 6,
+                paddingTop: 6,
+                borderTop: '1px solid var(--border-subtle)',
+              }}
+            >
+              Sample Scripts (resources/sample_scripts)
+            </div>
+            {diskSampleScripts.map((sample) => {
+              const isLoaded = project.scripts.some((s) => s.id === sample.id);
+              return (
+                <div
+                  key={sample.id}
+                  className="slv-section"
+                  style={{ marginBottom: 0 }}
+                  data-testid={`sample-script-card-${sample.id}`}
+                >
+                  <div className="slv-section-content" style={{ gap: 4 }}>
+                    <div className="slv-row">
+                      <strong
+                        style={{
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          flex: 1,
+                        }}
+                      >
+                        {sample.registration.name}
+                      </strong>
+                      <span className="slv-badge slv-badge-glass">
+                        {sample.registration.params.length} UI
+                      </span>
+                    </div>
+                    {sample.registration.description && (
+                      <div
+                        style={{
+                          fontSize: 10,
+                          color: 'var(--text-secondary)',
+                          lineHeight: 1.35,
+                        }}
+                      >
+                        {sample.registration.description}
+                      </div>
+                    )}
+                    <div className="slv-row" style={{ gap: 4 }}>
+                      <button
+                        className="slv-btn slv-btn-primary"
+                        style={{ flex: 1, height: 23, fontSize: 10.5 }}
+                        disabled={selectedObjectIds.length === 0}
+                        onClick={() => {
+                          const store = useProjectStore.getState();
+                          const reg = store.registerScriptFromSource({
+                            id: sample.id,
+                            sourceCode: sample.sourceCode,
+                            fallbackName: sample.registration.name,
+                            sourcePath: sample.registration.sourcePath,
+                          });
+                          store.applyScriptToObjects(selectedObjectIds, reg.id);
+                          useUIStore
+                            .getState()
+                            .setStatusMessage(
+                              `Applied sample script "${reg.name}"`,
+                            );
+                        }}
+                        data-testid={`btn-load-sample-script-${sample.id}`}
+                      >
+                        <Sparkles size={11} />
+                        <span>Apply</span>
+                      </button>
+                      <button
+                        className="slv-btn"
+                        style={{ height: 23, padding: '0 7px', fontSize: 10.5 }}
+                        disabled={isLoaded}
+                        onClick={() => {
+                          const reg = useProjectStore
+                            .getState()
+                            .registerScriptFromSource({
+                              id: sample.id,
+                              sourceCode: sample.sourceCode,
+                              fallbackName: sample.registration.name,
+                              sourcePath: sample.registration.sourcePath,
+                            });
+                          useUIStore
+                            .getState()
+                            .setStatusMessage(
+                              `Loaded sample script "${reg.name}"`,
+                            );
+                        }}
+                        data-testid={`btn-register-sample-script-${sample.id}`}
+                      >
+                        {isLoaded ? 'Loaded' : 'Load'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

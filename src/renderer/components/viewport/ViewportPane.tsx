@@ -34,7 +34,14 @@ import {
   unprojectCanvasPointToRay,
   worldGlToCanvas,
 } from '@shared/math/math3d';
-import { BUILTIN_MATERIAL_PRESETS } from '@shared/schema/presets';
+import {
+  buildAnimationPresetExchange,
+  buildBundlePresetExchange,
+  buildEasingPresetExchange,
+  buildGlassPresetExchange,
+  BUILTIN_MATERIAL_PRESETS,
+  serializePresetExchangeJson,
+} from '@shared/schema/presets';
 import { Gizmo3DOverlay } from './Gizmo3DOverlay';
 import { FreeViewViewport } from './FreeViewViewport';
 import { VectorVertexOverlay } from './VectorVertexOverlay';
@@ -63,6 +70,7 @@ export const ViewportPane: React.FC = () => {
   const selectedObjectIds = useUIStore((s) => s.selectedObjectIds);
   const selectedClipIds = useUIStore((s) => s.selectedClipIds);
   const currentTime = useUIStore((s) => s.currentTime);
+  const isPlaying = useUIStore((s) => s.isPlaying);
   const playbackMode = useUIStore((s) => s.playbackMode);
   const playbackStatus = useUIStore((s) => s.playbackStatus);
   const waitingApId = useUIStore((s) => s.waitingApId);
@@ -243,6 +251,7 @@ export const ViewportPane: React.FC = () => {
           activeCameraId: snap.activeCameraId,
           cameraEvaluation: snap.cameraEvaluation,
           effectiveSpaceByObjId: snap.effectiveSpaceByObjId,
+          scriptErrors: snap.scriptErrors,
           objects: snap.objects,
         };
       },
@@ -256,6 +265,8 @@ export const ViewportPane: React.FC = () => {
         };
       },
       getAudioDiagnostics: () => sharedWebAudioEngine.getDiagnostics(),
+      getMediaDiagnostics: () =>
+        compositorRef.current ? compositorRef.current.getMediaDiagnostics() : null,
       importMediaPaths: async (paths: string[]) => {
         if (!window.slivieApi) return [];
         const pState = useProjectStore.getState();
@@ -264,7 +275,97 @@ export const ViewportPane: React.FC = () => {
           explicitPaths: paths,
         });
         if (res.canceled || !res.assets) return [];
-        return pState.registerImportedAssets(res.assets, true);
+        const createdIds = pState.registerImportedAssets(res.assets, true);
+        if (createdIds.length > 0) {
+          useUIStore.getState().selectObjects([createdIds[createdIds.length - 1]]);
+        }
+        return createdIds;
+      },
+      importScriptPaths: async (paths: string[]) => {
+        if (!window.slivieApi) return [];
+        const pState = useProjectStore.getState();
+        const res = await window.slivieApi.importScriptDialog({
+          currentProjectPath: pState.currentFilePath,
+          explicitPaths: paths,
+        });
+        if (res.canceled || !res.scripts) return [];
+        const registeredIds: string[] = [];
+        for (const item of res.scripts) {
+          const reg = pState.registerScriptFromSource({
+            sourceCode: item.sourceCode,
+            fallbackName: item.fileName.replace(/(\.slv)?\.js$/i, ''),
+            assetRecord: item.assetRecord,
+            status: item.status,
+            sourcePath: item.filePath,
+          });
+          registeredIds.push(reg.id);
+        }
+        return registeredIds;
+      },
+      exportPresetJsonToPath: async ({ kind, presetId, filePath }) => {
+        if (!window.slivieApi) return false;
+        const pState = useProjectStore.getState();
+        let jsonContent = '';
+        if (kind === 'glass') {
+          const all = [
+            ...BUILTIN_MATERIAL_PRESETS,
+            ...pState.userPresets,
+            ...pState.project.materialPresets,
+          ];
+          const found = presetId ? all.find((p) => p.id === presetId) : all[0];
+          if (!found) return false;
+          jsonContent = serializePresetExchangeJson(buildGlassPresetExchange(found));
+        } else if (kind === 'easing') {
+          const all = [
+            ...(pState.project.easingPresets ?? []),
+            ...pState.userEasingPresets,
+          ];
+          const found = presetId ? all.find((p) => p.id === presetId) : all[0];
+          if (!found) return false;
+          jsonContent = serializePresetExchangeJson(buildEasingPresetExchange(found));
+        } else if (kind === 'animation') {
+          const all = [
+            ...(pState.project.animationPresets ?? []),
+            ...pState.userAnimationPresets,
+          ];
+          const found = presetId ? all.find((p) => p.id === presetId) : all[0];
+          if (!found) return false;
+          jsonContent = serializePresetExchangeJson(
+            buildAnimationPresetExchange(found),
+          );
+        } else {
+          jsonContent = serializePresetExchangeJson(
+            buildBundlePresetExchange({
+              name: `${pState.project.meta.name} Presets`,
+              materialPresets: [
+                ...pState.project.materialPresets,
+                ...pState.userPresets.filter((p) => !p.builtIn),
+              ],
+              easingPresets: [
+                ...(pState.project.easingPresets ?? []),
+                ...pState.userEasingPresets,
+              ],
+              animationPresets: [
+                ...(pState.project.animationPresets ?? []),
+                ...pState.userAnimationPresets,
+              ],
+            }),
+          );
+        }
+        const res = await window.slivieApi.exportJsonPresetFile({
+          suggestedName: 'preset',
+          jsonContent,
+          explicitPath: filePath,
+        });
+        return !res.canceled && !res.error;
+      },
+      importPresetJsonFromPath: async (filePath) => {
+        if (!window.slivieApi) return null;
+        const res = await window.slivieApi.importJsonPresetFile({
+          explicitPath: filePath,
+        });
+        if (res.canceled || res.error || !res.jsonContent) return null;
+        return useProjectStore.getState().importPresetJsonText(res.jsonContent);
       },
     };
   }, []);
@@ -315,6 +416,7 @@ export const ViewportPane: React.FC = () => {
       evaluatedScene,
       assetStatuses,
       currentTime,
+      isPlaying,
       previewQuality,
       effectBypass,
       renderHud: true,
@@ -325,6 +427,7 @@ export const ViewportPane: React.FC = () => {
     evaluatedScene,
     assetStatuses,
     currentTime,
+    isPlaying,
     previewQuality,
     effectBypass,
     asyncTexTick,

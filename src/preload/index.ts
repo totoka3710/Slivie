@@ -32,6 +32,24 @@ const slivieApi: SlivieBridgeAPI = {
   saveUserPresets: (presets) =>
     ipcRenderer.invoke(IPC_CHANNELS.PRESETS_SAVE_USER, presets),
 
+  loadUserExtraPresets: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.PRESETS_LOAD_USER_EXTRA),
+
+  saveUserExtraPresets: (data) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PRESETS_SAVE_USER_EXTRA, data),
+
+  exportJsonPresetFile: (params) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PRESET_EXPORT_JSON, params),
+
+  importJsonPresetFile: (params) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PRESET_IMPORT_JSON, params),
+
+  importScriptDialog: (params) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_IMPORT, params),
+
+  listSampleScripts: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.SCRIPT_LIST_SAMPLES),
+
   detachPane: (paneId) =>
     ipcRenderer.invoke(IPC_CHANNELS.WINDOW_DETACH_PANE, paneId),
 

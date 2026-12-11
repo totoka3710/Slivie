@@ -12,6 +12,8 @@ import {
 } from './storeHelpers';
 import {
   AnimationClip,
+  AnimationClipPreset,
+  AppliedScriptEffect,
   AudioClip,
   BezierEasingSpec,
   BezierPathData,
@@ -30,20 +32,26 @@ import {
   createId,
   createImageObject,
   createMathObject,
+  createModel3DObject,
   createShapeObject,
   createTextObject,
   createTrack,
+  createVideoObject,
+  EasingPreset,
   FillSpec,
   GlassSpec,
   GuideLine,
+  ImageObject,
   KeyframeNode,
   MaterialPreset,
   MaterialSpec,
   MathObject,
+  Model3DObject,
   ObjectClip,
   ProjectSettings,
   PropertyChannel,
   SceneObject,
+  ScriptRegistration,
   ShapeObject,
   ShapePrimitive,
   SlivieProject,
@@ -51,6 +59,7 @@ import {
   TextObject,
   TimelineTrack,
   Transform3D,
+  VideoObject,
 } from '@shared/schema/project';
 import {
   BooleanOperation,
@@ -64,8 +73,16 @@ import {
 import {
   applyPresetToMaterial,
   BUILTIN_MATERIAL_PRESETS,
+  createCustomAnimationPreset,
+  createCustomEasingPreset,
   createCustomPresetFromMaterial,
+  instantiateAnimationClipFromPreset,
+  parsePresetExchangeJson,
 } from '@shared/schema/presets';
+import {
+  buildDefaultScriptParams,
+  createScriptRegistrationFromSource,
+} from '@shared/script/scriptEngine';
 import {
   AssetAvailabilityInfo,
   ProjectSourceFormat,
@@ -105,6 +122,8 @@ export interface ProjectStoreState {
 
   // Global user presets ("My Presets" shared across projects)
   userPresets: MaterialPreset[];
+  userEasingPresets: EasingPreset[];
+  userAnimationPresets: AnimationClipPreset[];
 
   // Lifecycle actions
   newProject: (name?: string) => void;
@@ -181,6 +200,14 @@ export interface ProjectStoreState {
   addImageObjectFromAsset: (
     assetId: string,
     options?: { x?: number; y?: number; parentId?: string | null; trackId?: string },
+  ) => string | null;
+  addVideoObjectFromAsset: (
+    assetId: string,
+    options?: { x?: number; y?: number; parentId?: string | null; trackId?: string },
+  ) => string | null;
+  addModel3DObjectFromAsset: (
+    assetId: string,
+    options?: { x?: number; y?: number; z?: number; parentId?: string | null; trackId?: string },
   ) => string | null;
   addText: (params?: {
     content?: string;
@@ -372,11 +399,36 @@ export interface ProjectStoreState {
     objectId: string,
     patch: {
       cornerRadius?: number;
+      crop?: Partial<ImageObject['crop']>;
       brightness?: number;
       contrast?: number;
       saturation?: number;
+      hue?: number;
       grayscale?: number;
+      grading?: Partial<ImageObject['grading']>;
+      chromaKey?: Partial<ImageObject['chromaKey']>;
     },
+    transactionKey?: string,
+  ) => void;
+  updateVideoProps: (
+    objectId: string,
+    patch: Partial<
+      Pick<
+        VideoObject,
+        | 'trimIn'
+        | 'trimOut'
+        | 'loop'
+        | 'muted'
+        | 'playbackRate'
+        | 'volume'
+        | 'cornerRadius'
+      >
+    >,
+    transactionKey?: string,
+  ) => void;
+  updateModel3DLighting: (
+    objectId: string,
+    patch: Partial<Model3DObject['lighting']>,
     transactionKey?: string,
   ) => void;
   updateObjectTransform: (
@@ -396,11 +448,62 @@ export interface ProjectStoreState {
   ) => void;
   reparentObject: (objectId: string, newParentId: string | null) => boolean;
 
-  // Material presets
+  // Material, Easing & Animation presets + JSON Exchange (SPEC §6.3)
   setUserPresets: (presets: MaterialPreset[]) => void;
+  setUserExtraPresets: (data: {
+    easingPresets: EasingPreset[];
+    animationPresets: AnimationClipPreset[];
+  }) => void;
   applyPresetToObjects: (objectIds: string[], presetId: string) => void;
   saveCustomPreset: (name: string, material: MaterialSpec) => MaterialPreset;
   deleteCustomPreset: (presetId: string) => void;
+  saveCustomEasingPreset: (name: string, easing: BezierEasingSpec) => EasingPreset;
+  deleteCustomEasingPreset: (presetId: string) => void;
+  saveCustomAnimationPreset: (name: string, clip: AnimationClip) => AnimationClipPreset;
+  deleteCustomAnimationPreset: (presetId: string) => void;
+  applyAnimationPresetToObjects: (
+    presetId: string,
+    targetObjectIds: string[],
+    startTime: number,
+  ) => string | null;
+  importPresetJsonText: (jsonText: string) => {
+    materialCount: number;
+    easingCount: number;
+    animationCount: number;
+    names: string[];
+  };
+
+  // External Scripts (Level 2 SPEC §6.3)
+  registerScriptFromSource: (params: {
+    id?: string;
+    sourceCode: string;
+    fallbackName?: string;
+    assetRecord?: AssetRecord;
+    status?: AssetAvailabilityInfo;
+    sourcePath?: string;
+  }) => ScriptRegistration;
+  removeScriptRegistration: (scriptId: string) => void;
+  applyScriptToObjects: (objectIds: string[], scriptId: string) => string[];
+  removeScriptEffectFromObject: (objectId: string, effectId: string) => void;
+  updateScriptEffectEnabled: (
+    objectId: string,
+    effectId: string,
+    enabled: boolean,
+  ) => void;
+  updateScriptEffectParam: (
+    objectId: string,
+    effectId: string,
+    paramKey: string,
+    value: number | boolean | string,
+    transactionKey?: string,
+  ) => void;
+  resetScriptEffectParams: (objectId: string, effectId: string) => void;
+  keyframeObjectPropertyAtPlayhead: (
+    objectId: string,
+    property: string,
+    value: number | string,
+    playheadTime: number,
+  ) => string;
 
   // Assets & Media Offline Relink
   registerImportedAssets: (
@@ -689,6 +792,8 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
   activeTransactionKey: null,
   assetStatuses: {},
   userPresets: [],
+  userEasingPresets: [],
+  userAnimationPresets: [],
 
   newProject: (name = 'Untitled Project') => {
     set({
@@ -1019,6 +1124,95 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
     });
 
     return imgObj.id;
+  },
+
+  addVideoObjectFromAsset: (assetId, options = {}) => {
+    const state = get();
+    const asset = state.project.assets[assetId];
+    if (!asset) return null;
+
+    const maxDim = 840;
+    let width = asset.width ?? 720;
+    let height = asset.height ?? 405;
+    if (width > maxDim || height > maxDim) {
+      const ratio = Math.min(maxDim / width, maxDim / height);
+      width = Math.round(width * ratio);
+      height = Math.round(height * ratio);
+    }
+
+    const parentId = options.parentId ?? null;
+    const vidObj = createVideoObject({
+      name: asset.name,
+      assetId,
+      x: options.x ?? (parentId ? 0 : state.project.settings.width * 0.5),
+      y: options.y ?? (parentId ? 0 : state.project.settings.height * 0.5),
+      width,
+      height,
+      duration: asset.duration,
+      parentId,
+    });
+
+    const trackId =
+      options.trackId ?? state.project.tracks[0]?.id ?? 'trk_default';
+
+    get().mutateProject(`Place Video ${asset.name}`, (draft) => {
+      if (draft.tracks.length === 0) {
+        draft.tracks.push(createTrack({ id: trackId, name: 'Track 1' }));
+      }
+      draft.objects[vidObj.id] = vidObj;
+      const clipId = createId('clp');
+      draft.clips[clipId] = {
+        id: clipId,
+        kind: 'object',
+        trackId: draft.tracks.some((t) => t.id === trackId)
+          ? trackId
+          : draft.tracks[0].id,
+        objectId: vidObj.id,
+        startTime: 0,
+        duration: draft.settings.duration,
+      };
+    });
+
+    return vidObj.id;
+  },
+
+  addModel3DObjectFromAsset: (assetId, options = {}) => {
+    const state = get();
+    const asset = state.project.assets[assetId];
+    if (!asset) return null;
+
+    const parentId = options.parentId ?? null;
+    const modelObj = createModel3DObject({
+      name: asset.name,
+      assetId,
+      x: options.x ?? (parentId ? 0 : state.project.settings.width * 0.5),
+      y: options.y ?? (parentId ? 0 : state.project.settings.height * 0.5),
+      z: options.z ?? 0,
+      parentId,
+    });
+
+    const trackId =
+      options.trackId ?? state.project.tracks[0]?.id ?? 'trk_default';
+
+    get().mutateProject(`Place 3D Model ${asset.name}`, (draft) => {
+      if (draft.tracks.length === 0) {
+        draft.tracks.push(createTrack({ id: trackId, name: 'Track 1' }));
+      }
+      draft.objects[modelObj.id] = modelObj;
+      const clipId = createId('clp');
+      draft.clips[clipId] = {
+        id: clipId,
+        kind: 'object',
+        trackId: draft.tracks.some((t) => t.id === trackId)
+          ? trackId
+          : draft.tracks[0].id,
+        objectId: modelObj.id,
+        startTime: 0,
+        duration: draft.settings.duration,
+      };
+    });
+
+    return modelObj.id;
   },
 
   addText: (params = {}) => {
@@ -1583,10 +1777,125 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
         if (patch.cornerRadius !== undefined) {
           obj.cornerRadius = Math.max(0, patch.cornerRadius);
         }
-        if (patch.brightness !== undefined) obj.grading.brightness = patch.brightness;
-        if (patch.contrast !== undefined) obj.grading.contrast = patch.contrast;
-        if (patch.saturation !== undefined) obj.grading.saturation = patch.saturation;
-        if (patch.grayscale !== undefined) obj.grading.grayscale = patch.grayscale;
+        if (patch.crop) {
+          if (patch.crop.top !== undefined) {
+            obj.crop.top = Math.max(0, Math.min(0.49, patch.crop.top));
+          }
+          if (patch.crop.right !== undefined) {
+            obj.crop.right = Math.max(0, Math.min(0.49, patch.crop.right));
+          }
+          if (patch.crop.bottom !== undefined) {
+            obj.crop.bottom = Math.max(0, Math.min(0.49, patch.crop.bottom));
+          }
+          if (patch.crop.left !== undefined) {
+            obj.crop.left = Math.max(0, Math.min(0.49, patch.crop.left));
+          }
+        }
+        const gradePatch = patch.grading ?? {};
+        const brightness = patch.brightness ?? gradePatch.brightness;
+        const contrast = patch.contrast ?? gradePatch.contrast;
+        const saturation = patch.saturation ?? gradePatch.saturation;
+        const hue = patch.hue ?? gradePatch.hue;
+        const grayscale = patch.grayscale ?? gradePatch.grayscale;
+        if (brightness !== undefined) {
+          obj.grading.brightness = Math.max(-1, Math.min(1, brightness));
+        }
+        if (contrast !== undefined) {
+          obj.grading.contrast = Math.max(0, Math.min(3, contrast));
+        }
+        if (saturation !== undefined) {
+          obj.grading.saturation = Math.max(0, Math.min(3, saturation));
+        }
+        if (hue !== undefined) {
+          obj.grading.hue = Math.max(-180, Math.min(180, hue));
+        }
+        if (grayscale !== undefined) {
+          obj.grading.grayscale = Math.max(0, Math.min(1, grayscale));
+        }
+        if (patch.chromaKey) {
+          if (patch.chromaKey.enabled !== undefined) {
+            obj.chromaKey.enabled = patch.chromaKey.enabled;
+          }
+          if (patch.chromaKey.color !== undefined) {
+            obj.chromaKey.color = patch.chromaKey.color;
+          }
+          if (patch.chromaKey.tolerance !== undefined) {
+            obj.chromaKey.tolerance = Math.max(
+              0,
+              Math.min(1, patch.chromaKey.tolerance),
+            );
+          }
+        }
+      },
+      txKey,
+    );
+  },
+
+  updateVideoProps: (objectId, patch, txKey) => {
+    get().mutateProject(
+      'Update Video Properties',
+      (draft) => {
+        const obj = draft.objects[objectId];
+        if (!obj || obj.type !== 'video') return;
+        if (patch.trimIn !== undefined) {
+          obj.trimIn = Math.max(0, patch.trimIn);
+        }
+        if (patch.trimOut !== undefined) {
+          obj.trimOut = Math.max(0, patch.trimOut);
+        }
+        if (patch.loop !== undefined) {
+          obj.loop = patch.loop;
+        }
+        if (patch.muted !== undefined) {
+          obj.muted = patch.muted;
+        }
+        if (patch.playbackRate !== undefined) {
+          obj.playbackRate = Math.max(0.1, Math.min(8, patch.playbackRate));
+        }
+        if (patch.volume !== undefined) {
+          obj.volume = Math.max(0, Math.min(1, patch.volume));
+        }
+        if (patch.cornerRadius !== undefined) {
+          obj.cornerRadius = Math.max(0, patch.cornerRadius);
+        }
+      },
+      txKey,
+    );
+  },
+
+  updateModel3DLighting: (objectId, patch, txKey) => {
+    get().mutateProject(
+      'Update 3D Model Lighting',
+      (draft) => {
+        const obj = draft.objects[objectId];
+        if (!obj || obj.type !== 'model3d') return;
+        if (patch.ambientColor !== undefined) {
+          obj.lighting.ambientColor = patch.ambientColor;
+        }
+        if (patch.ambientIntensity !== undefined) {
+          obj.lighting.ambientIntensity = Math.max(
+            0,
+            Math.min(5, patch.ambientIntensity),
+          );
+        }
+        if (patch.directionalColor !== undefined) {
+          obj.lighting.directionalColor = patch.directionalColor;
+        }
+        if (patch.directionalIntensity !== undefined) {
+          obj.lighting.directionalIntensity = Math.max(
+            0,
+            Math.min(5, patch.directionalIntensity),
+          );
+        }
+        if (patch.lightAzimuth !== undefined) {
+          obj.lighting.lightAzimuth = patch.lightAzimuth;
+        }
+        if (patch.lightElevation !== undefined) {
+          obj.lighting.lightElevation = Math.max(
+            -90,
+            Math.min(90, patch.lightElevation),
+          );
+        }
       },
       txKey,
     );
@@ -1670,6 +1979,13 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
     set({ userPresets: presets });
   },
 
+  setUserExtraPresets: (data) => {
+    set({
+      userEasingPresets: data.easingPresets ?? [],
+      userAnimationPresets: data.animationPresets ?? [],
+    });
+  },
+
   applyPresetToObjects: (objectIds, presetId) => {
     const state = get();
     const allPresets = [
@@ -1715,6 +2031,421 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
     }
   },
 
+  saveCustomEasingPreset: (name, easing) => {
+    const preset = createCustomEasingPreset(name, easing);
+    get().mutateProject(`Save Easing Preset ${preset.name}`, (draft) => {
+      if (!draft.easingPresets) draft.easingPresets = [];
+      draft.easingPresets.push(preset);
+    });
+    const nextEasing = [...get().userEasingPresets, preset];
+    set({ userEasingPresets: nextEasing });
+    if (typeof window !== 'undefined' && window.slivieApi) {
+      void window.slivieApi.saveUserExtraPresets({
+        easingPresets: nextEasing,
+        animationPresets: get().userAnimationPresets,
+      });
+    }
+    return preset;
+  },
+
+  deleteCustomEasingPreset: (presetId) => {
+    get().mutateProject('Delete Easing Preset', (draft) => {
+      draft.easingPresets = (draft.easingPresets ?? []).filter(
+        (p) => p.id !== presetId,
+      );
+    });
+    const nextEasing = get().userEasingPresets.filter((p) => p.id !== presetId);
+    set({ userEasingPresets: nextEasing });
+    if (typeof window !== 'undefined' && window.slivieApi) {
+      void window.slivieApi.saveUserExtraPresets({
+        easingPresets: nextEasing,
+        animationPresets: get().userAnimationPresets,
+      });
+    }
+  },
+
+  saveCustomAnimationPreset: (name, clip) => {
+    const preset = createCustomAnimationPreset(name, clip);
+    get().mutateProject(`Save Animation Preset ${preset.name}`, (draft) => {
+      if (!draft.animationPresets) draft.animationPresets = [];
+      draft.animationPresets.push(preset);
+    });
+    const nextAnim = [...get().userAnimationPresets, preset];
+    set({ userAnimationPresets: nextAnim });
+    if (typeof window !== 'undefined' && window.slivieApi) {
+      void window.slivieApi.saveUserExtraPresets({
+        easingPresets: get().userEasingPresets,
+        animationPresets: nextAnim,
+      });
+    }
+    return preset;
+  },
+
+  deleteCustomAnimationPreset: (presetId) => {
+    get().mutateProject('Delete Animation Preset', (draft) => {
+      draft.animationPresets = (draft.animationPresets ?? []).filter(
+        (p) => p.id !== presetId,
+      );
+    });
+    const nextAnim = get().userAnimationPresets.filter((p) => p.id !== presetId);
+    set({ userAnimationPresets: nextAnim });
+    if (typeof window !== 'undefined' && window.slivieApi) {
+      void window.slivieApi.saveUserExtraPresets({
+        easingPresets: get().userEasingPresets,
+        animationPresets: nextAnim,
+      });
+    }
+  },
+
+  applyAnimationPresetToObjects: (presetId, targetObjectIds, startTime) => {
+    const state = get();
+    const pool = [
+      ...(state.project.animationPresets ?? []),
+      ...state.userAnimationPresets,
+    ];
+    const preset = pool.find((p) => p.id === presetId);
+    if (!preset) return null;
+
+    const validTargets = targetObjectIds.filter((id) =>
+      Boolean(state.project.objects[id]),
+    );
+    const track =
+      state.project.tracks.find((t) => !t.isGroup && !t.locked) ??
+      state.project.tracks[0];
+    const trackId = track?.id ?? 'trk_1';
+
+    const newClip = instantiateAnimationClipFromPreset(preset, {
+      trackId,
+      targetObjectIds: validTargets,
+      startTime,
+    });
+
+    get().mutateProject(`Apply Animation Preset ${preset.name}`, (draft) => {
+      if (draft.tracks.length === 0) {
+        draft.tracks.push(createTrack({ id: trackId, name: 'Track 1' }));
+      }
+      draft.clips[newClip.id] = newClip;
+    });
+
+    return newClip.id;
+  },
+
+  importPresetJsonText: (jsonText) => {
+    const parsed = parsePresetExchangeJson(jsonText);
+    const state = get();
+    const existingMatIds = new Set([
+      ...state.project.materialPresets.map((p) => p.id),
+      ...state.userPresets.map((p) => p.id),
+    ]);
+    const existingEaseIds = new Set([
+      ...(state.project.easingPresets ?? []).map((p) => p.id),
+      ...state.userEasingPresets.map((p) => p.id),
+    ]);
+    const existingAnimIds = new Set([
+      ...(state.project.animationPresets ?? []).map((p) => p.id),
+      ...state.userAnimationPresets.map((p) => p.id),
+    ]);
+
+    const importedMats = parsed.materialPresets.map((p) =>
+      existingMatIds.has(p.id) ? { ...p, id: createId('prs'), builtIn: false } : { ...p, builtIn: false },
+    );
+    const importedEases = parsed.easingPresets.map((p) =>
+      existingEaseIds.has(p.id) ? { ...p, id: createId('epr') } : p,
+    );
+    const importedAnims = parsed.animationPresets.map((p) =>
+      existingAnimIds.has(p.id) ? { ...p, id: createId('apr') } : p,
+    );
+
+    const names: string[] = [
+      ...importedMats.map((p) => p.name),
+      ...importedEases.map((p) => p.name),
+      ...importedAnims.map((p) => p.name),
+    ];
+
+    if (
+      importedMats.length > 0 ||
+      importedEases.length > 0 ||
+      importedAnims.length > 0
+    ) {
+      get().mutateProject(`Import Preset JSON (${parsed.file.name})`, (draft) => {
+        for (const m of importedMats) {
+          draft.materialPresets.push(m);
+        }
+        if (!draft.easingPresets) draft.easingPresets = [];
+        for (const e of importedEases) {
+          draft.easingPresets.push(e);
+        }
+        if (!draft.animationPresets) draft.animationPresets = [];
+        for (const a of importedAnims) {
+          draft.animationPresets.push(a);
+        }
+      });
+
+      const nextUserMats = [...get().userPresets, ...importedMats];
+      const nextUserEases = [...get().userEasingPresets, ...importedEases];
+      const nextUserAnims = [...get().userAnimationPresets, ...importedAnims];
+      set({
+        userPresets: nextUserMats,
+        userEasingPresets: nextUserEases,
+        userAnimationPresets: nextUserAnims,
+      });
+
+      if (typeof window !== 'undefined' && window.slivieApi) {
+        if (importedMats.length > 0) {
+          void window.slivieApi.saveUserPresets(nextUserMats);
+        }
+        if (importedEases.length > 0 || importedAnims.length > 0) {
+          void window.slivieApi.saveUserExtraPresets({
+            easingPresets: nextUserEases,
+            animationPresets: nextUserAnims,
+          });
+        }
+      }
+    }
+
+    return {
+      materialCount: importedMats.length,
+      easingCount: importedEases.length,
+      animationCount: importedAnims.length,
+      names,
+    };
+  },
+
+  registerScriptFromSource: ({
+    id,
+    sourceCode,
+    fallbackName,
+    assetRecord,
+    status,
+    sourcePath,
+  }) => {
+    const state = get();
+    const existingById = id
+      ? state.project.scripts.find((s) => s.id === id)
+      : undefined;
+    if (existingById) {
+      return existingById;
+    }
+
+    const reg = createScriptRegistrationFromSource({
+      id,
+      sourceCode,
+      fallbackName,
+      assetId: assetRecord?.id,
+      sourcePath,
+    });
+
+    get().mutateProject(`Load Script ${reg.name}`, (draft) => {
+      if (assetRecord) {
+        draft.assets[assetRecord.id] = assetRecord;
+      }
+      const idx = draft.scripts.findIndex((s) => s.id === reg.id);
+      if (idx === -1) {
+        draft.scripts.push(reg);
+      } else {
+        draft.scripts[idx] = reg;
+      }
+    });
+
+    if (assetRecord && status) {
+      set((s) => ({
+        assetStatuses: {
+          ...s.assetStatuses,
+          [assetRecord.id]: status,
+        },
+      }));
+    }
+
+    return reg;
+  },
+
+  removeScriptRegistration: (scriptId) => {
+    get().mutateProject('Remove Script', (draft) => {
+      draft.scripts = draft.scripts.filter((s) => s.id !== scriptId);
+      for (const obj of Object.values(draft.objects)) {
+        obj.scriptEffects = obj.scriptEffects.filter(
+          (eff) => eff.scriptId !== scriptId,
+        );
+      }
+    });
+  },
+
+  applyScriptToObjects: (objectIds, scriptId) => {
+    const state = get();
+    const script = state.project.scripts.find((s) => s.id === scriptId);
+    if (!script) return [];
+    const createdEffectIds: string[] = [];
+
+    get().mutateProject(`Apply Script ${script.name}`, (draft) => {
+      for (const oid of objectIds) {
+        const obj = draft.objects[oid];
+        if (!obj) continue;
+        const effect: AppliedScriptEffect = {
+          id: createId('sfx'),
+          scriptId: script.id,
+          enabled: true,
+          params: buildDefaultScriptParams(script.params),
+        };
+        obj.scriptEffects.push(effect);
+        createdEffectIds.push(effect.id);
+      }
+    });
+
+    return createdEffectIds;
+  },
+
+  removeScriptEffectFromObject: (objectId, effectId) => {
+    get().mutateProject('Remove Script Effect', (draft) => {
+      const obj = draft.objects[objectId];
+      if (!obj) return;
+      obj.scriptEffects = obj.scriptEffects.filter((e) => e.id !== effectId);
+    });
+  },
+
+  updateScriptEffectEnabled: (objectId, effectId, enabled) => {
+    get().mutateProject('Toggle Script Effect', (draft) => {
+      const obj = draft.objects[objectId];
+      if (!obj) return;
+      const eff = obj.scriptEffects.find((e) => e.id === effectId);
+      if (eff) eff.enabled = enabled;
+    });
+  },
+
+  updateScriptEffectParam: (objectId, effectId, paramKey, value, txKey) => {
+    get().mutateProject(
+      `Update Script Param ${paramKey}`,
+      (draft) => {
+        const obj = draft.objects[objectId];
+        if (!obj) return;
+        const eff = obj.scriptEffects.find((e) => e.id === effectId);
+        if (!eff) return;
+        eff.params[paramKey] = value;
+      },
+      txKey,
+    );
+  },
+
+  resetScriptEffectParams: (objectId, effectId) => {
+    const state = get();
+    const obj = state.project.objects[objectId];
+    const eff = obj?.scriptEffects.find((e) => e.id === effectId);
+    const script = eff
+      ? state.project.scripts.find((s) => s.id === eff.scriptId)
+      : undefined;
+    if (!script) return;
+
+    get().mutateProject('Reset Script Params', (draft) => {
+      const targetObj = draft.objects[objectId];
+      const targetEff = targetObj?.scriptEffects.find((e) => e.id === effectId);
+      if (!targetEff) return;
+      targetEff.params = buildDefaultScriptParams(script.params);
+    });
+  },
+
+  keyframeObjectPropertyAtPlayhead: (objectId, property, value, playheadTime) => {
+    const state = get();
+    const obj = state.project.objects[objectId];
+    if (!obj) return '';
+
+    const defaultEasing = createEasingFromPreset('easeInOut');
+    let usedClipId = '';
+
+    get().mutateProject(`Keyframe ${property}`, (draft) => {
+      // Reuse an existing To AnimationClip targeting solely this object that covers playheadTime, or create one
+      let clip = Object.values(draft.clips).find(
+        (c): c is AnimationClip =>
+          c.kind === 'animation' &&
+          c.interpolationMode === 'to' &&
+          c.targetObjectIds.length === 1 &&
+          c.targetObjectIds[0] === objectId &&
+          playheadTime >= c.startTime - 1e-4 &&
+          playheadTime <= c.startTime + c.duration + 1e-4,
+      );
+
+      if (!clip) {
+        const targetTrack =
+          draft.tracks.find((t) => !t.isGroup && !t.locked) ?? draft.tracks[0];
+        const trackId = targetTrack?.id ?? 'trk_1';
+        if (draft.tracks.length === 0) {
+          draft.tracks.push(createTrack({ id: trackId, name: 'Track 1' }));
+        }
+        const start = Math.max(0, Math.round(playheadTime * 100) / 100);
+        const dur = Math.min(2.0, Math.max(0.5, draft.settings.duration - start));
+        clip = createAnimationClip({
+          trackId,
+          targetObjectIds: [objectId],
+          startTime: start,
+          duration: dur,
+          interpolationMode: 'to',
+          name: `${obj.name} Keyframes`,
+          channels: [],
+        });
+        draft.clips[clip.id] = clip;
+      }
+
+      usedClipId = clip.id;
+      const offset = Math.max(
+        0,
+        Math.min(
+          1,
+          Math.round(
+            ((playheadTime - clip.startTime) / Math.max(0.05, clip.duration)) *
+              1000,
+          ) / 1000,
+        ),
+      );
+
+      let ch = clip.channels.find((c) => c.property === property);
+      if (!ch) {
+        const baseVal =
+          getObjectPropertyByPath(obj, property) ?? value;
+        const kfs: KeyframeNode[] = [];
+        if (offset > 0.02) {
+          kfs.push({
+            id: createId('kf'),
+            offset: 0,
+            value: baseVal,
+            fromCurrent: true,
+            easing: { ...defaultEasing },
+          });
+        }
+        kfs.push({
+          id: createId('kf'),
+          offset,
+          value,
+          easing: { ...defaultEasing },
+        });
+        if (offset < 0.98) {
+          kfs.push({
+            id: createId('kf'),
+            offset: 1,
+            value,
+            easing: { ...defaultEasing },
+          });
+        }
+        ch = { property, keyframes: kfs };
+        clip.channels.push(ch);
+      } else {
+        const existingKf = ch.keyframes.find(
+          (k) => Math.abs(k.offset - offset) <= 0.02,
+        );
+        if (existingKf) {
+          existingKf.value = value;
+        } else {
+          ch.keyframes.push({
+            id: createId('kf'),
+            offset,
+            value,
+            easing: { ...defaultEasing },
+          });
+          ch.keyframes.sort((a, b) => a.offset - b.offset);
+        }
+      }
+    });
+
+    return usedClipId;
+  },
+
   registerImportedAssets: (items, placeOnCanvas = true) => {
     if (items.length === 0) return [];
     const createdObjectIds: string[] = [];
@@ -1747,6 +2478,54 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
             kind: 'object',
             trackId: draft.tracks[0]?.id ?? 'trk_1',
             objectId: img.id,
+            startTime: 0,
+            duration: draft.settings.duration,
+          };
+        } else if (placeOnCanvas && record.kind === 'video') {
+          const maxDim = 840;
+          let width = record.width ?? 720;
+          let height = record.height ?? 405;
+          if (width > maxDim || height > maxDim) {
+            const ratio = Math.min(maxDim / width, maxDim / height);
+            width = Math.round(width * ratio);
+            height = Math.round(height * ratio);
+          }
+          const vid = createVideoObject({
+            name: record.name,
+            assetId: record.id,
+            x: draft.settings.width * 0.5,
+            y: draft.settings.height * 0.5,
+            width,
+            height,
+            duration: record.duration,
+          });
+          draft.objects[vid.id] = vid;
+          createdObjectIds.push(vid.id);
+          const clipId = createId('clp');
+          draft.clips[clipId] = {
+            id: clipId,
+            kind: 'object',
+            trackId: draft.tracks[0]?.id ?? 'trk_1',
+            objectId: vid.id,
+            startTime: 0,
+            duration: draft.settings.duration,
+          };
+        } else if (placeOnCanvas && record.kind === 'model3d') {
+          const modelObj = createModel3DObject({
+            name: record.name,
+            assetId: record.id,
+            x: draft.settings.width * 0.5,
+            y: draft.settings.height * 0.5,
+            z: 0,
+          });
+          draft.objects[modelObj.id] = modelObj;
+          createdObjectIds.push(modelObj.id);
+          const clipId = createId('clp');
+          draft.clips[clipId] = {
+            id: clipId,
+            kind: 'object',
+            trackId: draft.tracks[0]?.id ?? 'trk_1',
+            objectId: modelObj.id,
             startTime: 0,
             duration: draft.settings.duration,
           };

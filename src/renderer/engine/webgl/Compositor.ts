@@ -11,6 +11,7 @@ import {
   mat4Multiply,
   mat4OrthoCanvas,
   resolveWorldDrawOrder,
+  Vec3,
 } from '@shared/math/math3d';
 import {
   CameraNode,
@@ -43,6 +44,14 @@ import {
 import { WebGLTextureCache } from './TextureCache';
 import { ProceduralTextureCache } from './ProceduralTextureCache';
 import {
+  VideoDiagnosticEntry,
+  VideoTextureManager,
+} from './VideoTextureManager';
+import {
+  Model3DDiagnosticEntry,
+  Model3DRenderer,
+} from './Model3DRenderer';
+import {
   shapeHasTrimmedStroke,
   shapeNeedsCustomVectorRaster,
 } from '../vector/VectorShapeRasterizer';
@@ -60,6 +69,7 @@ export interface RenderFrameParams {
   evaluatedScene?: EvaluatedSceneSnapshot;
   assetStatuses: Record<string, AssetAvailabilityInfo>;
   currentTime: number;
+  isPlaying?: boolean;
   previewQuality: PreviewQuality;
   effectBypass: boolean;
   /** Optional observer camera (e.g. Free View orbit camera) */
@@ -79,6 +89,11 @@ export interface CompositorDrawStats {
   transitionType: CameraTransitionType | null;
   transitionProgress: number;
   activeCameraId: string | null;
+}
+
+export interface CompositorMediaDiagnostics {
+  videos: Record<string, VideoDiagnosticEntry>;
+  models3d: Record<string, Model3DDiagnosticEntry>;
 }
 
 function compileShader(
@@ -215,6 +230,8 @@ export class WebGL2Compositor {
   private gl: WebGL2RenderingContext;
   private textureCache: WebGLTextureCache;
   private proceduralCache: ProceduralTextureCache;
+  private videoManager: VideoTextureManager;
+  private model3dRenderer: Model3DRenderer;
 
   private bgProgram: WebGLProgram;
   private blurProgram: WebGLProgram;
@@ -266,6 +283,12 @@ export class WebGL2Compositor {
     this.gl = gl;
     this.textureCache = new WebGLTextureCache(gl, onAsyncAssetLoaded);
     this.proceduralCache = new ProceduralTextureCache(gl, onAsyncAssetLoaded);
+    this.videoManager = new VideoTextureManager(
+      gl,
+      this.textureCache,
+      onAsyncAssetLoaded,
+    );
+    this.model3dRenderer = new Model3DRenderer(gl, onAsyncAssetLoaded);
 
     this.bgProgram = linkProgram(gl, FULLSCREEN_VERT_GLSL, BACKGROUND_FRAG_GLSL);
     this.blurProgram = linkProgram(gl, FULLSCREEN_VERT_GLSL, BLUR_FRAG_GLSL);
@@ -329,6 +352,13 @@ export class WebGL2Compositor {
     return this.lastStats;
   }
 
+  getMediaDiagnostics(): CompositorMediaDiagnostics {
+    return {
+      videos: this.videoManager.getDiagnostics(),
+      models3d: this.model3dRenderer.getDiagnostics(),
+    };
+  }
+
   /**
    * Reads an RGBA pixel [0..255] from `accumFbo` at logical project canvas coordinates
    * (0..settings.width left-to-right, 0..settings.height top-to-bottom).
@@ -372,6 +402,7 @@ export class WebGL2Compositor {
       evaluatedScene,
       assetStatuses,
       currentTime,
+      isPlaying = false,
       previewQuality,
       effectBypass,
       cameraOverride,
@@ -402,10 +433,15 @@ export class WebGL2Compositor {
     const camEval = resolvedScene.cameraEvaluation;
     const activeTransition = cameraOverride ? null : camEval.transition;
 
-    // Build track priority & insertion rank maps once per frame
-    const { trackRankByObjId, insertionOrderByObjId } =
-      this.buildObjectRankMaps(project, resolvedScene, currentTime);
+    // Build track priority, clip start times, mute status & insertion rank maps once per frame
+    const {
+      trackRankByObjId,
+      insertionOrderByObjId,
+      clipStartTimeByObjId,
+      isTrackMutedByObjId,
+    } = this.buildObjectRankMaps(project, resolvedScene, currentTime);
 
+    const activeVideoObjectIds = new Set<string>();
     const worldRenderedIds: string[] = [];
     const worldCulledIds: string[] = [];
     const hudRenderedIds: string[] = [];
@@ -422,12 +458,17 @@ export class WebGL2Compositor {
         project,
         resolvedScene,
         assetStatuses,
+        currentTime,
+        isPlaying,
         fboW,
         fboH,
         qualityScale: q,
         effectBypass,
         trackRankByObjId,
         insertionOrderByObjId,
+        clipStartTimeByObjId,
+        isTrackMutedByObjId,
+        activeVideoObjectIds,
       });
 
       const toStats = this.renderWorldPassIntoTarget({
@@ -436,12 +477,17 @@ export class WebGL2Compositor {
         project,
         resolvedScene,
         assetStatuses,
+        currentTime,
+        isPlaying,
         fboW,
         fboH,
         qualityScale: q,
         effectBypass,
         trackRankByObjId,
         insertionOrderByObjId,
+        clipStartTimeByObjId,
+        isTrackMutedByObjId,
+        activeVideoObjectIds,
       });
       worldRenderedIds.push(...toStats.rendered);
       worldCulledIds.push(...toStats.culled);
@@ -462,12 +508,17 @@ export class WebGL2Compositor {
         project,
         resolvedScene,
         assetStatuses,
+        currentTime,
+        isPlaying,
         fboW,
         fboH,
         qualityScale: q,
         effectBypass,
         trackRankByObjId,
         insertionOrderByObjId,
+        clipStartTimeByObjId,
+        isTrackMutedByObjId,
+        activeVideoObjectIds,
       });
       worldRenderedIds.push(...stats.rendered);
       worldCulledIds.push(...stats.culled);
@@ -492,14 +543,22 @@ export class WebGL2Compositor {
         project,
         resolvedScene,
         assetStatuses,
+        currentTime,
+        isPlaying,
         fboW,
         fboH,
         qualityScale: q,
         effectBypass,
         trackRankByObjId,
+        clipStartTimeByObjId,
+        isTrackMutedByObjId,
+        activeVideoObjectIds,
       });
       hudRenderedIds.push(...hudIds);
     }
+
+    // Pause & mute any video elements whose clips are not active on the current frame
+    this.videoManager.pauseInactiveVideos(activeVideoObjectIds);
 
     this.lastStats = {
       worldRenderedIds,
@@ -535,9 +594,28 @@ export class WebGL2Compositor {
   ): {
     trackRankByObjId: Map<string, number>;
     insertionOrderByObjId: Map<string, number>;
+    clipStartTimeByObjId: Map<string, number>;
+    isTrackMutedByObjId: Map<string, boolean>;
   } {
     const trackOrderMap = new Map<string, number>();
+    const trackById = new Map(project.tracks.map((t) => [t.id, t]));
     const visibleTrackIds = new Set<string>();
+    const anyTrackSolo = project.tracks.some((t) => !t.isGroup && t.solo);
+
+    const isTrackMutedEffective = (trackId: string): boolean => {
+      const t = trackById.get(trackId);
+      if (!t) return false;
+      if (anyTrackSolo && !t.solo) return true;
+      let curr: typeof t | undefined = t;
+      const seen = new Set<string>();
+      while (curr && !seen.has(curr.id)) {
+        seen.add(curr.id);
+        if (curr.muted) return true;
+        curr = curr.parentTrackId ? trackById.get(curr.parentTrackId) : undefined;
+      }
+      return false;
+    };
+
     project.tracks.forEach((trk, idx) => {
       trackOrderMap.set(trk.id, idx);
       if (isTrackEffectivelyVisible(trk.id, project.tracks)) {
@@ -546,6 +624,8 @@ export class WebGL2Compositor {
     });
 
     const trackRankByObjId = new Map<string, number>();
+    const clipStartTimeByObjId = new Map<string, number>();
+    const isTrackMutedByObjId = new Map<string, boolean>();
     for (const clip of Object.values(project.clips)) {
       if (clip.kind === 'object') {
         if (!visibleTrackIds.has(clip.trackId)) continue;
@@ -555,8 +635,15 @@ export class WebGL2Compositor {
         if (!inRange && trackRankByObjId.has(clip.objectId)) continue;
         const rank = trackOrderMap.get(clip.trackId) ?? 999;
         const prev = trackRankByObjId.get(clip.objectId);
-        if (prev === undefined || rank < prev) {
-          trackRankByObjId.set(clip.objectId, rank);
+        if (prev === undefined || rank < prev || inRange) {
+          if (prev === undefined || rank < prev) {
+            trackRankByObjId.set(clip.objectId, rank);
+            clipStartTimeByObjId.set(clip.objectId, clip.startTime);
+            isTrackMutedByObjId.set(
+              clip.objectId,
+              isTrackMutedEffective(clip.trackId),
+            );
+          }
         }
       }
     }
@@ -579,7 +666,12 @@ export class WebGL2Compositor {
       insertionOrderByObjId.set(oid, idx + computeDepth(oid) * 1000);
     });
 
-    return { trackRankByObjId, insertionOrderByObjId };
+    return {
+      trackRankByObjId,
+      insertionOrderByObjId,
+      clipStartTimeByObjId,
+      isTrackMutedByObjId,
+    };
   }
 
   private renderWorldPassIntoTarget(params: {
@@ -588,12 +680,17 @@ export class WebGL2Compositor {
     project: SlivieProject;
     resolvedScene: EvaluatedSceneSnapshot;
     assetStatuses: Record<string, AssetAvailabilityInfo>;
+    currentTime: number;
+    isPlaying: boolean;
     fboW: number;
     fboH: number;
     qualityScale: number;
     effectBypass: boolean;
     trackRankByObjId: Map<string, number>;
     insertionOrderByObjId: Map<string, number>;
+    clipStartTimeByObjId: Map<string, number>;
+    isTrackMutedByObjId: Map<string, boolean>;
+    activeVideoObjectIds: Set<string>;
   }): { rendered: string[]; culled: string[] } {
     const {
       targetFbo,
@@ -601,12 +698,17 @@ export class WebGL2Compositor {
       project,
       resolvedScene,
       assetStatuses,
+      currentTime,
+      isPlaying,
       fboW,
       fboH,
       qualityScale,
       effectBypass,
       trackRankByObjId,
       insertionOrderByObjId,
+      clipStartTimeByObjId,
+      isTrackMutedByObjId,
+      activeVideoObjectIds,
     } = params;
 
     const gl = this.gl;
@@ -735,10 +837,18 @@ export class WebGL2Compositor {
             this.renderSingleObject({
               targetFbo,
               obj: node,
+              worldMat: item.worldMat,
+              viewProjMat: camMatrices.viewProjMat,
+              cameraPosGl: camMatrices.position,
               mvpMat,
               viewModelDirMat,
               project,
               assetStatuses,
+              currentTime,
+              isPlaying,
+              clipStartTime: clipStartTimeByObjId.get(node.id) ?? 0,
+              isTrackMuted: isTrackMutedByObjId.get(node.id) ?? false,
+              activeVideoObjectIds,
               fboW,
               fboH,
               qualityScale,
@@ -776,10 +886,18 @@ export class WebGL2Compositor {
           this.renderSingleObject({
             targetFbo,
             obj: node,
+            worldMat: item.worldMat,
+            viewProjMat: camMatrices.viewProjMat,
+            cameraPosGl: camMatrices.position,
             mvpMat,
             viewModelDirMat,
             project,
             assetStatuses,
+            currentTime,
+            isPlaying,
+            clipStartTime: clipStartTimeByObjId.get(node.id) ?? 0,
+            isTrackMuted: isTrackMutedByObjId.get(node.id) ?? false,
+            activeVideoObjectIds,
             fboW,
             fboH,
             qualityScale,
@@ -822,22 +940,32 @@ export class WebGL2Compositor {
     project: SlivieProject;
     resolvedScene: EvaluatedSceneSnapshot;
     assetStatuses: Record<string, AssetAvailabilityInfo>;
+    currentTime: number;
+    isPlaying: boolean;
     fboW: number;
     fboH: number;
     qualityScale: number;
     effectBypass: boolean;
     trackRankByObjId: Map<string, number>;
+    clipStartTimeByObjId: Map<string, number>;
+    isTrackMutedByObjId: Map<string, boolean>;
+    activeVideoObjectIds: Set<string>;
   }): string[] {
     const {
       targetFbo,
       project,
       resolvedScene,
       assetStatuses,
+      currentTime,
+      isPlaying,
       fboW,
       fboH,
       qualityScale,
       effectBypass,
       trackRankByObjId,
+      clipStartTimeByObjId,
+      isTrackMutedByObjId,
+      activeVideoObjectIds,
     } = params;
 
     const gl = this.gl;
@@ -899,10 +1027,22 @@ export class WebGL2Compositor {
       this.renderSingleObject({
         targetFbo,
         obj: node,
+        worldMat,
+        viewProjMat: hudOrthoProj,
+        cameraPosGl: {
+          x: project.settings.width * 0.5,
+          y: -project.settings.height * 0.5,
+          z: 2000,
+        },
         mvpMat,
         viewModelDirMat,
         project,
         assetStatuses,
+        currentTime,
+        isPlaying,
+        clipStartTime: clipStartTimeByObjId.get(node.id) ?? 0,
+        isTrackMuted: isTrackMutedByObjId.get(node.id) ?? false,
+        activeVideoObjectIds,
         fboW,
         fboH,
         qualityScale,
@@ -1218,10 +1358,18 @@ export class WebGL2Compositor {
   private renderSingleObject(params: {
     targetFbo: FramebufferBundle;
     obj: SceneObject;
+    worldMat: Mat4;
+    viewProjMat: Mat4;
+    cameraPosGl: Vec3;
     mvpMat: Mat4;
     viewModelDirMat: Float32Array;
     project: SlivieProject;
     assetStatuses: Record<string, AssetAvailabilityInfo>;
+    currentTime: number;
+    isPlaying: boolean;
+    clipStartTime: number;
+    isTrackMuted: boolean;
+    activeVideoObjectIds: Set<string>;
     fboW: number;
     fboH: number;
     qualityScale: number;
@@ -1231,10 +1379,18 @@ export class WebGL2Compositor {
     const {
       targetFbo,
       obj,
+      worldMat,
+      viewProjMat,
+      cameraPosGl,
       mvpMat,
       viewModelDirMat,
       project,
       assetStatuses,
+      currentTime,
+      isPlaying,
+      clipStartTime,
+      isTrackMuted,
+      activeVideoObjectIds,
       fboW,
       fboH,
       qualityScale,
@@ -1244,6 +1400,124 @@ export class WebGL2Compositor {
     const gl = this.gl;
     const glass = obj.material.glass;
     const useGlassShader = glass.enabled && !effectBypass;
+
+    // 3D glTF / GLB Model Object: optional card/Liquid Glass backdrop + real-time 3D mesh pass
+    if (obj.type === 'model3d') {
+      const hasCardBackdrop =
+        useGlassShader ||
+        obj.material.fill.type !== 'none' ||
+        obj.material.stroke.enabled;
+      if (hasCardBackdrop) {
+        let cardBackdropTex: WebGLTexture =
+          this.textureCache.getPlaceholderWhiteTexture();
+        if (useGlassShader) {
+          cardBackdropTex = this.runBackdropBlurPass(
+            targetFbo,
+            glass.backdropBlur,
+            qualityScale,
+            fboW,
+            fboH,
+          );
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo.fbo);
+        gl.viewport(0, 0, fboW, fboH);
+        gl.enable(gl.STENCIL_TEST);
+        gl.stencilFunc(gl.EQUAL, stencilLevel, 0xff);
+        gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+        gl.enable(gl.BLEND);
+        gl.blendFuncSeparate(
+          gl.SRC_ALPHA,
+          gl.ONE_MINUS_SRC_ALPHA,
+          gl.ONE,
+          gl.ONE_MINUS_SRC_ALPHA,
+        );
+        gl.useProgram(this.objProgram);
+        this.uploadObjectGeometryUniforms(
+          obj,
+          mvpMat,
+          viewModelDirMat,
+          false,
+          useGlassShader,
+          qualityScale,
+        );
+        this.uploadObjectMaterialUniforms(
+          obj,
+          project,
+          assetStatuses,
+          currentTime,
+          isPlaying,
+          clipStartTime,
+          isTrackMuted,
+          activeVideoObjectIds,
+          fboW,
+          fboH,
+          useGlassShader,
+          cardBackdropTex,
+          qualityScale,
+          false,
+        );
+        gl.bindVertexArray(this.unitQuadVao);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+        gl.bindVertexArray(null);
+      }
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo.fbo);
+      gl.viewport(0, 0, fboW, fboH);
+      const drawResult = this.model3dRenderer.drawModel({
+        obj,
+        asset: project.assets[obj.assetId],
+        status: assetStatuses[obj.assetId],
+        worldMat,
+        viewProjMat,
+        cameraPosGl,
+        stencilLevel,
+      });
+
+      if (drawResult === 'offline') {
+        // Render standard Media Offline badge card on missing/corrupt .glb/.gltf
+        gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo.fbo);
+        gl.viewport(0, 0, fboW, fboH);
+        gl.enable(gl.STENCIL_TEST);
+        gl.stencilFunc(gl.EQUAL, stencilLevel, 0xff);
+        gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+        gl.enable(gl.BLEND);
+        gl.blendFuncSeparate(
+          gl.SRC_ALPHA,
+          gl.ONE_MINUS_SRC_ALPHA,
+          gl.ONE,
+          gl.ONE_MINUS_SRC_ALPHA,
+        );
+        gl.useProgram(this.objProgram);
+        this.uploadObjectGeometryUniforms(
+          obj,
+          mvpMat,
+          viewModelDirMat,
+          false,
+          false,
+          qualityScale,
+        );
+        this.uploadObjectMaterialUniforms(
+          obj,
+          project,
+          assetStatuses,
+          currentTime,
+          isPlaying,
+          clipStartTime,
+          isTrackMuted,
+          activeVideoObjectIds,
+          fboW,
+          fboH,
+          false,
+          this.textureCache.getPlaceholderWhiteTexture(),
+          qualityScale,
+          true,
+        );
+        gl.bindVertexArray(this.unitQuadVao);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+        gl.bindVertexArray(null);
+      }
+      return;
+    }
 
     let backdropTex: WebGLTexture =
       this.textureCache.getPlaceholderWhiteTexture();
@@ -1285,11 +1559,17 @@ export class WebGL2Compositor {
       obj,
       project,
       assetStatuses,
+      currentTime,
+      isPlaying,
+      clipStartTime,
+      isTrackMuted,
+      activeVideoObjectIds,
       fboW,
       fboH,
       useGlassShader,
       backdropTex,
       qualityScale,
+      false,
     );
 
     gl.bindVertexArray(this.unitQuadVao);
@@ -1422,9 +1702,12 @@ export class WebGL2Compositor {
           maskTexelY = 1 / Math.max(1, maskBundle.height);
         }
       }
-    } else if (obj.type === 'image') {
+    } else if (obj.type === 'image' || obj.type === 'video') {
       shapeKind = 0;
       cornerRadius = obj.cornerRadius;
+    } else if (obj.type === 'model3d') {
+      shapeKind = 0;
+      cornerRadius = 18;
     } else if (
       obj.type === 'text' ||
       obj.type === 'math' ||
@@ -1459,11 +1742,17 @@ export class WebGL2Compositor {
     obj: SceneObject,
     project: SlivieProject,
     assetStatuses: Record<string, AssetAvailabilityInfo>,
+    currentTime: number,
+    isPlaying: boolean,
+    clipStartTime: number,
+    isTrackMuted: boolean,
+    activeVideoObjectIds: Set<string>,
     fboW: number,
     fboH: number,
     useGlassShader: boolean,
     backdropTex: WebGLTexture,
     qualityScale: number,
+    forceMediaOfflineCard: boolean,
   ): void {
     const gl = this.gl;
     const p = this.objProgram;
@@ -1471,7 +1760,20 @@ export class WebGL2Compositor {
     gl.uniform2f(gl.getUniformLocation(p, 'u_fboSize'), fboW, fboH);
     gl.uniform1f(gl.getUniformLocation(p, 'u_opacity'), obj.material.opacity);
 
-    if (obj.type === 'image') {
+    // Reset image/video grading & chroma key defaults cleanly each draw
+    gl.uniform4f(gl.getUniformLocation(p, 'u_imageCrop'), 0, 0, 0, 0);
+    gl.uniform4f(gl.getUniformLocation(p, 'u_imageGrade'), 0, 1, 1, 0);
+    gl.uniform1f(gl.getUniformLocation(p, 'u_imageHueRad'), 0);
+    gl.uniform1i(gl.getUniformLocation(p, 'u_chromaKeyEnabled'), 0);
+    gl.uniform3f(gl.getUniformLocation(p, 'u_chromaKeyColor'), 0, 1, 0);
+    gl.uniform1f(gl.getUniformLocation(p, 'u_chromaKeyTolerance'), 0);
+
+    if (forceMediaOfflineCard) {
+      gl.uniform1i(gl.getUniformLocation(p, 'u_fillType'), 4);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.textureCache.getMediaOfflineTexture());
+      gl.uniform1i(gl.getUniformLocation(p, 'u_imageTex'), 1);
+    } else if (obj.type === 'image') {
       const asset = project.assets[obj.assetId];
       const status = assetStatuses[obj.assetId];
       const { texture, isOffline } = this.textureCache.getTextureForAsset(
@@ -1484,10 +1786,7 @@ export class WebGL2Compositor {
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.uniform1i(gl.getUniformLocation(p, 'u_imageTex'), 1);
 
-      if (isOffline) {
-        gl.uniform4f(gl.getUniformLocation(p, 'u_imageCrop'), 0, 0, 0, 0);
-        gl.uniform4f(gl.getUniformLocation(p, 'u_imageGrade'), 0, 1, 1, 0);
-      } else {
+      if (!isOffline) {
         gl.uniform4f(
           gl.getUniformLocation(p, 'u_imageCrop'),
           obj.crop.top,
@@ -1502,7 +1801,43 @@ export class WebGL2Compositor {
           obj.grading.saturation,
           obj.grading.grayscale,
         );
+        gl.uniform1f(
+          gl.getUniformLocation(p, 'u_imageHueRad'),
+          (obj.grading.hue * Math.PI) / 180,
+        );
+        if (obj.chromaKey.enabled) {
+          const keyRgba = hexToRgbaTuple(obj.chromaKey.color, 1);
+          gl.uniform1i(gl.getUniformLocation(p, 'u_chromaKeyEnabled'), 1);
+          gl.uniform3f(
+            gl.getUniformLocation(p, 'u_chromaKeyColor'),
+            keyRgba[0],
+            keyRgba[1],
+            keyRgba[2],
+          );
+          gl.uniform1f(
+            gl.getUniformLocation(p, 'u_chromaKeyTolerance'),
+            Math.max(0, Math.min(1, obj.chromaKey.tolerance)),
+          );
+        }
       }
+    } else if (obj.type === 'video') {
+      activeVideoObjectIds.add(obj.id);
+      const asset = project.assets[obj.assetId];
+      const status = assetStatuses[obj.assetId];
+      const { texture } = this.videoManager.getTextureForVideo({
+        obj,
+        asset,
+        status,
+        timelineTime: currentTime,
+        clipStartTime,
+        isPlaying,
+        isTrackMuted,
+      });
+
+      gl.uniform1i(gl.getUniformLocation(p, 'u_fillType'), 4);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.uniform1i(gl.getUniformLocation(p, 'u_imageTex'), 1);
     } else {
       this.uploadFillUniforms(p, obj.material.fill);
       gl.activeTexture(gl.TEXTURE1);
@@ -1761,6 +2096,8 @@ export class WebGL2Compositor {
     const gl = this.gl;
     this.textureCache.dispose();
     this.proceduralCache.dispose();
+    this.videoManager.dispose();
+    this.model3dRenderer.dispose();
     this.destroyFboBundle(this.accumFbo);
     this.destroyFboBundle(this.snapshotFbo);
     this.destroyFboBundle(this.blurPingFbo);

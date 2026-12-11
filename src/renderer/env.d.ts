@@ -2,7 +2,10 @@ import { SlivieBridgeAPI } from '@shared/ipc/channels';
 import { SceneObject } from '@shared/schema/project';
 import { WebAudioDiagnostics } from '@renderer/engine/audio/WebAudioEngine';
 import { EvaluatedCameraState } from '@renderer/engine/evaluator/TimelineEvaluator';
-import { CompositorDrawStats } from '@renderer/engine/webgl/Compositor';
+import {
+  CompositorDrawStats,
+  CompositorMediaDiagnostics,
+} from '@renderer/engine/webgl/Compositor';
 import { FreeViewCameraState } from '@shared/math/math3d';
 
 declare global {
@@ -35,6 +38,7 @@ declare global {
         activeCameraId: string | null;
         cameraEvaluation?: EvaluatedCameraState;
         effectiveSpaceByObjId?: Record<string, 'world' | 'hud'>;
+        scriptErrors?: Record<string, string>;
         objects: Record<string, SceneObject>;
       } | null;
       getViewportDiagnostics?: () => {
@@ -44,7 +48,20 @@ declare global {
         detachedPanes: string[];
       };
       getAudioDiagnostics?: () => WebAudioDiagnostics;
+      getMediaDiagnostics?: () => CompositorMediaDiagnostics | null;
       importMediaPaths?: (paths: string[]) => Promise<string[]>;
+      importScriptPaths?: (paths: string[]) => Promise<string[]>;
+      exportPresetJsonToPath?: (params: {
+        kind: 'glass' | 'easing' | 'animation' | 'bundle';
+        presetId?: string;
+        filePath: string;
+      }) => Promise<boolean>;
+      importPresetJsonFromPath?: (filePath: string) => Promise<{
+        materialCount: number;
+        easingCount: number;
+        animationCount: number;
+        names: string[];
+      } | null>;
     };
   }
 }

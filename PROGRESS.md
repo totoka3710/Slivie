@@ -1,136 +1,124 @@
 # Slivie 開発進捗・引き継ぎ記録（PROGRESS.md）
 
-最終更新フェーズ：**Phase 3 完了**（Git Tag: `phase-3-done`）
+最終更新フェーズ：**Phase 4 完了**（Git Tag: `phase-4-done` / Phase 4A 中間タグ: `phase-4a-done`）
 
 ---
 
-## 1. 完了済みフェーズ（Phase 1 〜 Phase 3）のビルド／テスト結果
+## 1. 完了済みフェーズ（Phase 1 〜 Phase 4）のビルド／テスト結果
 
 ### 1.1 型チェック・本番バンドルビルド
 - **実行コマンド**：`npm run build`（内部で `tsc --noEmit && electron-vite build` を実行）
 - **結果**：**PASS（Exit Code 0 / 型エラー 0件 / 警告 0件）**
-  - `out/main/index.js`（Electron Main プロセス：`.slv`/`.slvz` I/O・WAV 尺自動解析・別ウィンドウ切り離し＆デュアルビュー独立ウィンドウ `viewport-free` 管理）
+  - `out/main/index.js`（Electron Main プロセス：`.slv`/`.slvz` I/O・MP4 `mvhd` 尺解析・WAV 尺自動解析・HTTP `Range` (`206 Partial Content`) ＆ `.gltf` 外部参照ディレクトリ対応 `slivie-media://` プロトコル・JSON プリセット入出力・外部スクリプト読み込み＆サンプル探索・別ウィンドウ切り離し管理）
   - `out/preload/index.js`（contextBridge セキュア Preload ブリッジ）
-  - `out/renderer/index.html` およびアセット群（React 19 + 3D透視投影・同一Z平面裏面自動反転・全9種カメラトランジション・HUD固定描画パス対応 WebGL2 マルチパスコンポジタ + ハイブリッド補間・AP待機ループ評価器 + Web Audio エンジン）
+  - `out/renderer/index.html` およびアセット群（React 19 + 全9種オブジェクト対応 WebGL2 マルチパスコンポジタ［ベクター演算・テキスト・オフライン MathJax 数式・Prism コード・全9種グラフ・画像色調/色相/クロマキー・動画リアルタイムテクスチャ同期・Three.js `GLTFLoader` ＋ネイティブ WebGL2 3D モデル描画］+ ハイブリッド補間・AP 待機ループ・`@slivie-script` 決定論的サンドボックス評価器 + Web Audio エンジン）
 
 ### 1.2 単体・結合・静的品質ゲートテスト（Vitest）
 - **実行コマンド**：`npm run test:unit`
-- **結果**：**6 Test Files / 26 Tests 全件 PASS**
+- **結果**：**8 Test Files / 38 Tests 全件 PASS（Phase 1〜4A デグレゼロ）**
   1. `tests/unit/codeQualityGate.test.ts`（4 tests PASS）
      - `src/` 配下全 TypeScript / TSX ファイルに対する `TODO`・`FIXME` 残存ゼロ検査
      - 空イベントハンドラ（`() => {}` 等のモック／ダミー実装）残存ゼロ検査
      - 内蔵 Liquid Glass 標準プリセット（`resources/presets/builtin_glass_presets.json` 全4種）の Zod スキーマ整合性検証
   2. `tests/unit/schemaAndGeometry.test.ts`（5 tests PASS）
-     - `.slv` プロジェクト初期値（`1920×1080` / `60fps` / `schemaVersion: "1.0.0"`）および Zod バリデーション
-     - 親子コンテナ階層における 2D/3D ワールド変換行列伝播・ワールド深度 `Z` 合成・ヒットテスト
-     - スマートスナップおよび `Alt` 押下時の一時スナップ無効化検証、秒表記（`00:01.50`）⇔ フレーム表記（`00:01:30`）変換検証
+     - `.slv` プロジェクト初期値（`1920×1080` / `60fps` / `schemaVersion: "1.0.0"`）および Zod バリデーション、親子コンテナ階層 2D/3D ワールド変換、スマートスナップ＆`Alt` 無効化、秒⇔フレーム変換
   3. `tests/unit/storeUndoRedo.test.ts`（3 tests PASS）
-     - Zustand + Immer `produceWithPatches` による Undo / Redo、連続スクラブ・ドラッグのトランザクション統合
-     - コンテナ親子付け時のワールド座標維持・循環参照防止・サブツリー削除＆復元、Liquid Glass マイプリセット再利用
+     - Zustand + Immer `produceWithPatches` による Undo / Redo、トランザクション統合、親子付け＆循環参照防止、Liquid Glass マイプリセット再利用
   4. `tests/unit/projectIOAndRelink.test.ts`（2 tests PASS）
-     - `.slv` 保存/読込、Media Offline 検出、フォルダ一括再リンク＆個別ファイル再リンク
-     - `.slvz` パッケージ保存＆自己完結読込、および `SPEC.md` §1.3 一方向変換制約（`.slvz` → `.slv` 逆展開拒否）検証
+     - `.slv` 保存/読込、Media Offline 検出・一括／個別再リンク、`.slvz` パッケージ保存＆一方向変換制約（`SPEC.md` §1.3）検証
   5. `tests/unit/phase2HybridTimelineAndAudio.test.ts`（7 tests PASS）
-     - ベジェ曲線ソルバー・イージングプリセット・周期波形関数、`To`＋`By`（加算／乗算／波形）重ね掛け補間、多対多＋Stagger、AP 待機ループ方式①・方式②のワープゼロ連続性、フォルダトラック継承、APスナップ編集、WAV PCM デコード＆波形／Mute・Solo 検証
+     - ベジェ曲線・イージングプリセット・周期波形、`To`＋`By` 重ね掛け補間、多対多＋Stagger、AP 待機ループ方式①・方式②のワープゼロ連続性、フォルダトラック継承、AP スナップ編集、WAV PCM デコード＆波形／Mute・Solo
   6. `tests/unit/phase3SpaceCameraAndHud.test.ts`（5 tests PASS）
-     - デフォルトカメラ（`Z=1000, fov=53.13010235°`）での 2D 厳密一致・3D 透視遠近スケール（`Z=+500` で 2 倍、`Z=-1000` で 0.5 倍）・HUD 直交投影・3D レイ逆投影と平面交差の往復精度検証
-     - Z 距離深度ソート、斜め前方カメラでも破綻しない同一平面クラスタリング、**裏面回り込み（$s = (\mathbf{p}_{\text{cam}} - \mathbf{p}_{\text{obj}}) \cdot \mathbf{n}_w < 0$）時の `autoFlipCoplanarOrder` ON/OFF 描画順制御**、および `backfaceMode`（`mirror` / `cull`）と 3D レイヒットテストのカリング整合性検証
-     - トラック単位（`spaceOverride`）・フォルダトラック継承・親コンテナ継承・オブジェクト単位の **HUD / World 空間解決** 検証
-     - 複数カメラ間のクリップ境界切替と **全9種カメラトランジション**（`cut` / `spatial3d` / `crossfade` / `slide` / `push` / `wipe` / `zoomBlur` / `dipToBlack` / `dipToWhite`）の評価精度検証
-     - カメラ CRUD（追加・トランザクション統合 Undo/Redo・複製・削除時の `CameraClip` フォールバック再割当・最後の1台保護）、フリービューオービットカメラ構築、3D フラスタム線分生成検証
+     - デフォルトカメラ 2D 厳密一致・3D 透視遠近・HUD 直交投影・3D レイ逆投影、同一平面クラスタリング＆裏面覗き込み時の `autoFlipCoplanarOrder` 自動反転＆`backfaceMode` カリング、HUD 空間解決、全9種カメラトランジション、カメラ CRUD・Free View オービット＆フラスタム線分生成
+  7. `tests/unit/phase4aVectorTextMathCodeCharts.test.ts`（6 tests PASS）
+     - ベジェ頂点編集・図形結合全5種（合体・型抜き・重なり抽出・単純型抜き・切り出し）・弧長線トリミング・頂点パスモーフィング、テキスト演出（1文字・タイピング・カウントアップ・文字列補間・特定行ハイライト）、オフライン MathJax LaTeX SVG 変換、コードブロック構文ハイライト＆行ハイライト、全9種グラフ＆Excel TSV/CSV パース、Undo/Redo＆`.slv`/`.slvz` 往復検証
+  8. `tests/unit/phase4bMedia3dPresetsScripts.test.ts`（6 tests PASS）
+     - 画像高度編集（上下左右クロップ・角丸・明度/コントラスト/彩度/色相/モノクロ・クロマキー・不透明度）とキーフレーム補間＆Undo/Redo
+     - 動画タイムライン同期演算（`computeVideoSampleTime`：`trimIn`/`trimOut`・ループ・再生速度・クリップ開始位置）および MP4 `mvhd` 尺解析インポート
+     - `.glb` 3D モデルインポート、3D 変形・ライティング（環境光／指向性ライト色・強度・方位/仰角）キーフレーム補間、全体カリング非適用＆3D AABB レイピッキング検証
+     - JSON プリセット共有（`glass` / `easing` / `animation` / `bundle`）の Zod 検証・シリアライズ／インポート・別プロジェクトへの適用検証
+     - `@slivie-script` メタデータ全5種コントロール（`slider` / `number` / `checkbox` / `color` / `select`）パース、`resources/sample_scripts/` 全3種検証、決定論的サンドボックス実行・危険グローバル遮断・スクリプトパラメータのキーフレーム評価検証
+     - **全9オブジェクト種別**（`shape` / `container` / `text` / `math` / `code` / `chart` / `image` / `video` / `model3d`［`.glb`＋外部 `.bin` 付き `.gltf`］）＋プリセット＋外部スクリプトの `.slv`（Media Offline 検出＆一括再リンク含む）および `.slvz`（`assets/`・`.gltf` 付随 `.bin`・`scripts/` 同梱＆元ファイル削除後完全復元）往復検証
 
-### 1.3 実アプリ起動・マルチウィンドウ・WebGL2・3D空間／カメラ／HUD・タイムライン E2E テスト（Playwright Electron）
-- **実行コマンド**：`npm run test:e2e`
-- **結果**：**9 E2E シナリオ 全件 PASS（Phase 1・Phase 2 デグレゼロ）**
+### 1.3 実アプリ起動・WebGL2 GPU ピクセル検証 E2E テスト（Playwright Electron）
+- **実行コマンド**：`npm run test:e2e`（Electron GUI 起動のためサンドボックス外で実行）
+- **結果**：**16 E2E シナリオ 全件 PASS（Phase 1〜4A デグレゼロ）**
   - `tests/e2e/phase1WorkspaceAndWebGL.spec.ts`（3 E2E シナリオ PASS）
   - `tests/e2e/phase2TimelineAndAudio.spec.ts`（3 E2E シナリオ PASS）
   - `tests/e2e/phase3SpaceCameraHudAndViews.spec.ts`（3 E2E シナリオ PASS）
-    1. **同一Z平面の裏面覗き込み自動反転＆カリング／鏡像ミラー GPU ピクセル検証**：表面カメラ（`Z=+1000`）で Track 1（赤）が手前 → 裏面カメラ（`Z=-1000, Ry=180°`）で Track 2（青）へ自動反転 → `autoFlipCoplanarOrder` OFF で赤固定復帰 → `backfaceMode: 'cull'` で裏面非表示化（カリング統計＋赤露出）→ 異なる Z 深度（`Z=-220`）の距離優先ソート → オフセンター図形の左右鏡像反転ピクセル検証
-    2. **全9種カメラトランジション＋トラック／オブジェクト HUD 固定 GPU ピクセル検証**：赤／青 2 分割カメラ1 と 緑カメラ2 間で `cut`・`spatial3d`・`crossfade`・`slide`・`push`（青領域の左押し出しで `slide` との差異を実ピクセル証明）・`wipe`・`zoomBlur`・`dipToBlack`・`dipToWhite` の全9種を実 GPU 描画検証し、ブラックアウト／ホワイトアウト中およびカメラ大移動中もトラック HUD（黄）とオブジェクト HUD（シアン）が画面固定維持されることを確認
-    3. **通常2D `Z=0` 平面ロック・3Dギズモ・ビューポート3モード（カメラ／フリー／デュアル＋別ウィンドウ）検証**：通常ドラッグ時の `Z=0` 厳密ロック、3D ギズモ（Z 軸・Ry 回転＋単一 Undo・ユニフォームスケールハンドル）、フリービューでのオービットドラッグ／背面プリセット／カメラフラスタムラベル選択、デュアルビュー左右2画面同時レンダリング、および別ウィンドウ（`floating-window-viewport-free`）切り離し＆再ドッキング同期を実アプリで検証
+  - `tests/e2e/phase4aVectorTextMathCodeCharts.spec.ts`（3 E2E シナリオ PASS）
+  - `tests/e2e/phase4bMedia3dPresetsScripts.spec.ts`（4 E2E シナリオ PASS）
+    1. **画像高度編集＆クロマキー GPU ピクセル検証**：緑／赤 2 分割 PNG のクロマキー透過（青キャンバス透過露出）、色相 `+120°`（赤→緑回転）、モノクロ `100%`、左クロップ `49%`＋角丸 `120px`、不透明度 `50%`、キーフレームボタン結線を実 GPU ピクセルで検証
+    2. **実 WebM 動画インポート＆タイムライン同期 GPU ピクセル検証**：Chromium `MediaRecorder` で赤→シアン 2 区間 WebM を生成し、`slivie-media://` `Range` ストリーミング経由でリアルタイム WebGL2 テクスチャ描画、`trimIn = 1.1s` 即時シーク、ループ／ミュート／音量／再生速度 `2x`／角丸 `90px` 切り抜きを実 GPU ピクセルで検証
+    3. **`.glb` 3D モデル WebGL2 描画・ライティング＆統合パイプライン検証**：バイナリ `.glb` キューブの `GLTFLoader` 解析＆ネイティブ WebGL2 描画、前面指向性ライト（赤）→背面方位 `180°` での陰影変化の GPU ピクセル検証、方位キーフレーム、3軸回転、手前 Liquid Glass カード重畳、Free 3D View 描画を検証
+    4. **JSON プリセット共有＆レベル2外部スクリプト自動UI生成・動作検証**：Glass・Easing・Animation バンドル JSON のディスク書き出し→新規プロジェクトへのインポート＆適用、左ペイン Scripts タブからの標準サンプルスクリプト適用と全5種 UI コントロール（`slider` / `number` / `checkbox` / `color` / `select`）の自動生成確認、外部 `.slv.js` インポート適用、決定論的評価＆GPU ピクセル・Undo 動作を検証
 
 ---
 
-## 2. Phase 3 で作成・更新した主要ファイル・モジュールの役割とエントリーポイント
+## 2. Phase 4（4A・4B 統合）で作成・更新した主要ファイル・モジュール
 
 | パス | 役割・エントリーポイント |
 |---|---|
-| `src/shared/math/math3d.ts` | **Phase 3 中核の純粋 3D 数学＆同一平面リゾルバ**。列優先 4×4 行列（`Mat4`）・透視投影（`mat4Perspective`）・HUD 直交投影（`mat4OrthoCanvas`）・3D 階層ワールド行列（`computeWorldMat4`）・カメラ基底行列（`computeCameraMatrices`）・オービットカメラ生成（`buildOrbitCameraNode`）・カメラ補間（`interpolateCameraNodes`）・3D フラスタム線分生成（`buildCameraFrustumLineSegments`）・3D レイ逆投影＆ヒットテスト（`hitTestObject3DRay`）・HUD 空間解決（`resolveEffectiveObjectSpace`）・深度＆同一平面表裏自動反転ソート（`resolveWorldDrawOrder`） |
-| `src/renderer/engine/webgl/shaders/CameraTransitionShader.ts` | **全マルチパス FBO カメラトランジション GLSL 300 es シェーダー**（`crossfade` / `slide` / `push` / `wipe` / `zoomBlur` / `dipToBlack` / `dipToWhite`、4方向指定対応）および Free View 用 **3D ワイヤーフレームラインシェーダー**（`LINE_3D_VERT_GLSL` / `LINE_3D_FRAG_GLSL`） |
-| `src/renderer/engine/webgl/shaders/LiquidGlassShader.ts` | 2D アフィン投影から **3D MVP 行列（`u_mvpMat`）＋3D ビュー空間法線変換（`u_viewModelDirMat`）＋`fwidth` 適応アンチエイリアス** へ拡張。3D 傾き・遠近・裏面視点下でも Liquid Glass のベベル屈折・エッジハイライト・ステンシルクリッピングが破綻なく動作 |
-| `src/renderer/engine/webgl/Compositor.ts` | **3D 透視ワールドパス → マルチパス FBO トランジション合成 → Free View 3D ヘルパー（グリッド・キャンバス枠・XYZ 軸・全カメラフラスタム＆飛行軌道）→ HUD スクリーン空間固定パス** の統合パイプライン。`transitionFromFbo` / `transitionToFbo` の遅延確保、カメラ別 Liquid Glass 屈折、描画統計 `getLastDrawStats()` を実装 |
-| `src/renderer/engine/evaluator/TimelineEvaluator.ts` | `evaluateCameraStateAtTime` を追加し、`EvaluatedSceneSnapshot` に `cameraEvaluation`（補間済み `resolvedCamera`・`transition`）・`activeTrackIdByObjId`・`effectiveSpaceByObjId` を統合。`ANIMATABLE_PROPERTIES` に `transform.scaleZ` を追加 |
-| `src/renderer/components/viewport/Gizmo3DOverlay.tsx` | **投影型 3D 操作ギズモ**。3軸移動矢印（X/Y/Z）、3軸回転リング（Rx/Ry/Rz）、X/Y/ユニフォームスケールハンドル、および Z/Rx/Ry/Rz 数値ピルドラッグをカメラビュー／フリービュー共通で提供（AP スナップ自動キーフレーム・1ステップ Undo 対応） |
-| `src/renderer/components/viewport/FreeViewViewport.tsx` | **独立 WebGL2 フリー3Dビュー**。ドラッグオービット・Shift/中ボタンドラッグパン・ホイールドリー、3/4・Front・Back・Top プリセット、HUD オーバーレイ切替、全カメラのクリック可能投影ラベル、3D レイピッキング、別ウィンドウ切り離し／再ドッキング対応 |
-| `src/renderer/components/viewport/ViewportPane.tsx` | **ビューポート3モード統合**（Camera / Free 3D / Dual 左右分割＋ドラッグ境界リサイズ＋別ウィンドウ切替）、通常 2D 時の `Z = objWorldZ` 平面ロックドラッグ、HUD 優先＋3D レイピッキング、投影 3D ギズモ表示 |
-| `src/renderer/components/toolbar/TopToolbar.tsx` / `LeftPane.tsx` / `InspectorPane.tsx` / `TimelinePane.tsx` / `App.tsx` | ビューポート3モード切替＆別ウィンドウ起動ボタン、アウトライナーの Cameras 管理セクション、カメラ3D姿勢＆プリセットインスペクタ（単独＆カメラクリップ内埋込）、オブジェクト3D裏面設定（`mirror`/`cull`・`autoFlipCoplanarOrder`・`Scale Z`）、タイムライントラック単位 `spaceOverride`（Auto/3D/HUD）UI、および別ウィンドウ `viewport-free` ルーティング |
-| `src/renderer/store/projectStore.ts` / `uiStore.ts` / `windowSync.ts` / `src/main/windowManager.ts` / `src/shared/ipc/channels.ts` | カメラ CRUD コマンド（`updateCameraNode` / `deleteCameraNode` / `duplicateCameraNode`）、`viewportMode` / `freeViewCamera` / `selectedCameraId` 状態管理、および `viewport-free` 独立 Electron ウィンドウと `BroadcastChannel` 同期 |
+| `src/renderer/engine/vector/VectorEngine.ts` / `VectorShapeRasterizer.ts` | **Phase 4A ベクター幾何演算＆マスクラスタライザ**。ベジェ頂点・ハンドル編集、Paper.js ヘッドレスによる図形結合全5種（`unite` / `subtract` / `intersect` / `exclude` / `fragment`）、弧長ベースの線描画トリミング（`trimStart`/`trimEnd`/`trimOffset`）、頂点パスモーフィング、RGBA マスク（R=塗り, G=SDF, B=トリム線）生成 |
+| `src/renderer/engine/webgl/ProceduralTextureCache.ts` & `renderers/`（`TextRenderer.ts` / `MathLatexRenderer.ts` / `CodeBlockRenderer.ts` / `prismInit.ts` / `ChartRenderer.ts`） | **Phase 4A 表現オブジェクト描画器群**。1文字アニメーション・タイピング・カウントアップ・文字列補間・特定行ハイライト対応テキスト、完全オフライン MathJax `tex-svg` ベクター数式、Prism 構文ハイライト＆テーマ・行ハイライト対応コードブロック、全9種ベクターグラフ（縦棒・横棒・積み上げ・100%積み上げ・折れ線・円・帯・箱ひげ図・散布図）＋要素別アニメーション |
+| `src/renderer/engine/webgl/shaders/LiquidGlassShader.ts` | **画像高度編集シェーダー拡張**。Rodrigues 回転による色相シフト（`u_imageHueRad`）、特定色透過クロマキー（`u_chromaKeyEnabled` / `u_chromaKeyColor` / `u_chromaKeyTolerance`）、上下左右クロップ＆色調補正（明度・コントラスト・彩度・モノクロ）および動画テクスチャ角丸クリッピング統合 |
+| `src/shared/math/mediaTiming.ts` & `src/renderer/engine/webgl/VideoTextureManager.ts` | **動画タイムライン同期エンジン**。`computeVideoSampleTime` による `trimIn`/`trimOut`・ループ・再生速度の決定論的フレーム時刻計算と、HTMLVideoElement デコーダ↔WebGL2 テクスチャリアルタイムアップロード・トラック Mute/Solo 連動・非アクティブ時自動停止管理 |
+| `src/renderer/engine/webgl/shaders/Model3DShader.ts` & `src/renderer/engine/webgl/Model3DRenderer.ts` | **`.glb`/`.gltf` 3D モデル描画エンジン**。Three.js `GLTFLoader` によるジオメトリ・マテリアル・テクスチャ抽出と単位立方体正規化、`WebGL2Compositor` 同一コンテキスト・同一 `viewProjMat`/`worldMat`/`DEPTH24_STENCIL8` 上でのネイティブ WebGL2 描画（環境光＋指向性ライトの色・強度・方位/仰角対応、HUD・ステンシル `Clip Content`・Liquid Glass・Free View 完全統合） |
+| `src/shared/schema/presets.ts` | **JSON プリセット共有基盤（`SPEC.md` §6.3）**。Liquid Glass（`MaterialPreset`）・イージング（`EasingPreset`）・アニメーションクリップ構成（`AnimationClipPreset`）・バンドルの Zod スキーマ定義、シリアライザ／バリデータ、プリセットからのクリップ生成 |
+| `src/shared/script/scriptEngine.ts` & `builtinSampleScripts.ts` & `resources/sample_scripts/` | **レベル2外部スクリプト拡張システム（`SPEC.md` §6.3 / `PLAN` §4.3）**。`@slivie-script` メタデータ全5種（`slider` / `number` / `checkbox` / `color` / `select`）パーサ、危険グローバル遮断＆フレーム決定論的 PRNG 付きサンドボックス実行器、標準サンプル3本（`floating_glow_wave.slv.js` / `orbital_3d_spin.slv.js` / `kinetic_pulse_tint.slv.js`） |
+| `src/main/index.ts` / `projectIO.ts` / `src/preload/index.ts` / `src/shared/ipc/channels.ts` | **Main I/O & IPC 拡張**。`slivie-media://` の HTTP `Range` (`206 Partial Content`) ストリーミング＆`.gltf` 外部相対参照ディレクトリ（`slivie-media://dir/...`）対応、MP4 `mvhd` 尺解析、`.slvz` への動画・3D モデル（`.gltf` 付随 `.bin`/テクスチャ含む）・`scripts/` 同梱、JSON プリセット入出力＆スクリプト読込／サンプル列挙 IPC |
+| `src/renderer/engine/evaluator/TimelineEvaluator.ts` & `src/renderer/store/projectStore.ts` | **後段スクリプトフック＆全プロパティキーフレーム統合**。画像クロップ／色調／色相／クロマキー、動画速度／音量、3D モデルライティング、および外部スクリプトパラメータ（`scriptEffects.<effectId>.params.<key>`）のキーフレーム評価と、毎フレーム後段での決定論的スクリプト実行フック＋Undo/Redo 対応コマンド群 |
+| `src/renderer/components/viewport/VectorVertexOverlay.tsx`, `src/renderer/components/inspector/Phase4AInspectorSections.tsx` & `Phase4BInspectorSections.tsx`, `InspectorPane.tsx`, `LeftPane.tsx`, `BezierGraphEditor.tsx` | **Phase 4 UI 群**。オンキャンバス頂点・ハンドル編集、テキスト・数式・コード・グラフ（ミニ表エディタ付き）、画像高度編集、動画、3D モデルライティング、および `@slivie-script` 自動パラメータ UI 生成インスペクタ。左ペインの Presets（JSON 入出力）＆Scripts（サンプル／外部スクリプト読込適用）タブ |
 
 ---
 
-## 3. 実装上採用した重要な設計判断・制約・データ構造の注意点
+## 3. 実装上採用した重要な設計判断・制約・注意点
 
-1. **右手系 3D GL ワールド座標と既存 2D キャンバスの厳密互換**
-   - 論理キャンバス座標 `(x, y, z)`（X 右・Y 下・Z 手前）を右手系 GL ワールド座標 `(X = x, Y = -y, Z = z)` に写像し、デフォルトカメラ `(x = W/2, y = H/2, z = 1000, fov = 2·atan((H/2)/1000))` において `Z = 0` 上の全頂点が Phase 1・Phase 2 の 2D 投影と float32 精度（$< 10^{-3}\text{ px}$）で完全一致する設計とした。
-   - オブジェクトのローカル行列は `T(x, -y, z) · Rz(-rz) · Ry(ry) · Rx(rx) · S(sx, sy, sz) · T(anchorOffset)` であり、親子コンテナ階層（`M_world = M_parent · M_local`）の 3D 回転・ステンシルクリッピングも単一パイプラインで整合する。
-2. **同一平面クラスタリングと裏面覗き込み自動反転（`SPEC.md` §4.2）**
-   - オブジェクトをまず法線 $\mathbf{n}_w$ と平面オフセット $d = \mathbf{n}_w \cdot \mathbf{p}$ の許容誤差内で同一平面クラスタへ分類し、異なる平行平面間はカメラからの法線垂直距離 $|s|$ で厳密比較することで、カメラが斜め横に回り込んでも同一平面上のオブジェクトが水平パララックスで前後破綻しない設計とした。
-   - 同一平面クラスタ内ではタイムライントラック順＋生成順を正規化標高 $e_i \in (0, 1)$ として扱い、$s = (\mathbf{p}_{\text{cam}} - \mathbf{p}_{\text{obj}}) \cdot \mathbf{n}_w < 0$ かつ `autoFlipCoplanarOrder === true` のオブジェクトはスコアを $-e_i$ へ符号反転する全順序スコアを採用した。これにより `autoFlipCoplanarOrder` の ON/OFF が混在してもソート推移律が常に成立する。
-3. **HUD スクリーン空間固定パスの実行順序と Liquid Glass 合成**
-   - `Compositor.renderFrame` は **① ワールド 3D パス（＋マルチパス FBO カメラトランジション合成）→ ② HUD 直交投影パス** の順で同一 `accumFbo` に合成する。これによりカメラの 3D 移動・回転・ズーム・ブラックアウト／ホワイトアウト中も HUD が 100% 画面固定され、さらに HUD に Liquid Glass を設定した場合は背後を流れる 3D ワールド映像をリアルタイムにぼかし屈折できる。
-4. **マルチパス FBO の遅延確保と通常2D時の `Z` ロック**
-   - `transitionFromFbo` / `transitionToFbo` はマルチパストランジション実行時のみ遅延確保し、通常描画時の VRAM 消費を抑えた。
-   - 2D 通常モード（`gizmo3dEnabled === false`）でのキャンバスドラッグは、ポインタレイをオブジェクトの現在 Z 平面（`Z = objWorldZ`）へ交差投影して `x, y` のみを更新するため、3D カメラが傾いていても `Z`・`Rx`・`Ry` を誤操作しない。
-
----
-
-## 4. 未解決の課題・既知のバグ・次フェーズへの申し送り事項
-
-- **既知のバグ・未解決エラー**：Phase 3 スコープにおいて未解決のバグ・型エラー・テスト失敗は **0件**。
-- **Phase 4 への申し送り事項**：
-  1. **全オブジェクト種別の本実装と WebGL2 統合**：
-     - 現在の `Compositor.ts` は `shape`（基本プリミティブ SDF）・`container`・`image` の描画に対応しており、`project.ts` のスキーマには `text`・`math`・`code`・`chart`・`video`・`model3d` およびカスタムベジェパス（`bezierPath` / `morphTargetPath`）の型定義が既に整備されている。
-     - Phase 4 では、カスタムベジェ頂点編集・図形の結合全5種（Paper.js ヘッドレス幾何演算）・線描画トリミング・頂点パスモーフィング、テキスト（1文字アニメーション・タイピング・カウントアップ・特定行ハイライト）、LaTeX 数式（オフライン MathJax `tex-svg`）、コードブロック（シンタックスハイライト・行番号・テーマ・特定行ハイライト）、グラフ全9種（ミニ表エディタ＋要素別アニメーション）、動画（MP4/WebM テクスチャ同期）、3D モデル（`.glb`/`.gltf` Three.js ローダー／WebGL2 パス統合）を本実装し、すべて現行の 3D 透視カメラ・Liquid Glass 背景・HUD・ステンシル `Clip Content` パイプライン上で統一描画できるようにすること。
-  2. **JSON プリセット共有と外部スクリプト拡張（レベル2）**：
-     - イージング／Liquid Glass／アニメーション構成の JSON エクスポート・インポート、および `@slivie-script` メタデータ宣言パーサからのインスペクタ専用 UI 自動生成・サンドボックス毎フレーム評価（`TimelineEvaluator.ts` 後段フック）＋サンプルスクリプト同梱（`resources/sample_scripts/`）を実装すること。
+1. **デフォルトカメラ FOV の 2D 厳密一致と `mathjax-full` バンドル対応（Phase 4A 修正事項）**
+   - デフォルトカメラ FOV を厳密式 `2 * atan((H / 2) / 1000) = 56.738092586557165°` に統一し、`Z = 0` 上のオブジェクトが 1:1 ピクセル精度で描画されるように維持している。
+   - `electron.vite.config.ts` に `define: { PACKAGE_VERSION: JSON.stringify(mathjaxVersion) }` を設定し、サンドボックス化レンダラー環境での `mathjax-full` オフライン動作を保証している。
+2. **ネイティブ WebGL2 コンテキスト統合による 3D モデル描画と 3D AABB ピッキング**
+   - `Model3DRenderer` は別コンテキストの `THREE.WebGLRenderer` を使わず、`GLTFLoader` でパースしたメッシュ群を `WebGL2Compositor` 自身の `accumFbo`（`DEPTH24_STENCIL8`）へ直接描画する。これによりカメラ行列・Free View・HUD・ステンシル `Clip Content`・手前 Liquid Glass 屈折との完全な一致および低 VRAM 消費を両立した。
+   - `resolveWorldDrawOrder` で `model3d` は全体背面カリングをバイパスしてメッシュ単位 `gl.CULL_FACE` に委譲し、`hitTestObject3DRay` では 3D ローカル AABB 交差判定を行うことで `ry = 90°` 等の側面角度でも確実に選択できる。
+3. **`slivie-media://` の HTTP `Range` (`206`) ストリーミング＆ `.gltf` 外部参照解決**
+   - Chromium `<video>` の正確なシークおよび大ファイル再生のため、`slivie-media://local?path=...` は Node `fs.createReadStream` による `206 Partial Content` / `Accept-Ranges: bytes` 応答を実装した。
+   - 外部 `.bin` やテクスチャを相対参照する `.gltf` 向けに `slivie-media://dir/<base64url-dir>/<relPath>` を併用し、`.slvz` パッケージ保存時は依存ファイル群も `assets/<id>_gltf/` 配下へ自動同梱する。
+4. **決定論的スクリプトサンドボックス（`scriptEngine.ts`）**
+   - 危険なホストグローバル群（`window`, `document`, `process`, `require`, `slivieApi`, `globalThis`, `Function` 等）のシャドーイング＋静的禁止パターン検査（`eval`, `constructor`, `__proto__`, `prototype`, `import(`）に加え、フレーム＆オブジェクト ID シードの決定論的 PRNG を `Math.random` および `ctx.random` に注入している。
+   - Strict Mode で予約語となる `eval` はパラメータリストに含めず静的検査で完全遮断する設計とした。
+5. **テスト実行環境の注意**
+   - **Playwright Electron E2E テスト（`npm run test:e2e`）は Electron GUI ウィンドウを起動するため、サンドボックス外で実行する必要がある**（サンドボックス内では `Process failed to launch!` で終了する）。
+   - 本番レンダラーバンドルは約 5.8 MB（MathJax・Paper.js・Prism・Three.js 同梱）。Phase 5 以降で起動速度最適化が必要になれば動的 import 分割を検討可能。
 
 ---
 
-## 5. 次に着手すべきフェーズ（Phase 4）の開始手順
+## 4. 未解決の課題・既知のバグ・Phase 5 への申し送り事項
 
-次チャットで Phase 4 を開始する際は、以下の手順で着手すること：
-
-1. **仕様・進捗の確認**
-   - `SPEC.md`（特に §6「対応オブジェクト種別・表現機能・拡張性」）、`IMPLEMENTATION_PLAN.md`（§1、§4.1・§4.3、および §5 Phase 4）、および本 `PROGRESS.md` を読み込む。
-   - `git status` および `git tag` で `phase-3-done` セーブポイント上にいることを確認し、`npm run build && npm run test:unit` がクリーンに PASS することを確認する。
-2. **Phase 4 実装タスク（`IMPLEMENTATION_PLAN.md` §5 Phase 4 準拠）**
-   - 必要ライブラリ（`paper`, `mathjax-full` 等、完全オフライン動作可能なもの）の導入とベクター演算モジュール（頂点編集・図形の結合全5種・線トリミング・パスモーフィング）の実装
-   - 全オブジェクト種別（カスタム図形・テキスト・LaTeX 数式・コードブロック・グラフ全9種＆ミニ表エディタ・画像色調/クロマキー/トリミング・動画・`.glb`/`.gltf` 3D モデル）の生成 UI・インスペクタ・WebGL2 描画器およびキーフレーム連携の本実装
-   - JSON プリセット共有（イージング／Liquid Glass／アニメーション構成）と外部拡張スクリプトシステム（`@slivie-script` パーサ・サンドボックス実行器・インスペクタ自動 UI 生成・サンプルスクリプト同梱）の実装
-3. **Phase 4 完了ゲートの検証とセーブポイント作成**
-   - 全オブジェクト種別の作成・キーフレーム・Undo/Redo・`.slv`/`.slvz` 往復テスト、図形結合／モーフィング／スクリプト自動 UI 生成テスト、および既存 Phase 1〜3 全テストの PASS を確認後、`PROGRESS.md` を更新し `git tag phase-4-done` を作成する。
+- **既知のバグ・未解決エラー**：Phase 1 〜 Phase 4 スコープにおいて未解決のバグ・型エラー・テスト失敗は **0件**。
+- **Phase 5（プレゼン実行モード）への申し送り事項**：
+  1. **デュアルモニター出力と発表者ツール（`SPEC.md` §7.1）**：
+     - `src/main/windowManager.ts` に既存のフローティングウィンドウ管理（`BroadcastChannel` + IPC 同期）基盤がある。これを拡張し、`screen.getAllDisplays()` を用いた **発表用モニターへのフルスクリーン投影ウィンドウ（`audience`）** と **操作用モニターへの発表者ツールウィンドウ（`presenter`）** の自動起動・シングルモニター時フォールバック＋切替 UI を実装すること。
+     - 発表者ツールには「現在の投影リアルタイムプレビュー」「**次の AP 到達状態プレビュー**（同一 `WebGL2Compositor`＋`evaluateProjectAtTime` で次の AP 時刻をレンダリング）」「経過タイマー（ON/OFF・リセット）」「タイムラインシークバー」を実装すること。
+  2. **本番インタラクションステートマシン＆音声速度ポリシー（`SPEC.md` §7.2）**：
+     - 既存の `TimelineEvaluator.ts`（AP 待機ループ方式①・②＋ワープゼロ動的収束）および `WebAudioEngine.ts`（`playOnFastForward` / `playOnReverse` スキーマ定義済み）を拡張し、以下を完全実装すること：
+       - **次へ（左クリック / `→` / `Enter`）**：待機中→AP 解除通常再生（1x）、再生中1回目→**早回し再生（既定4倍速 `fastForwardMultiplier`）**、早回し中2回目→**次の AP 到達状態へ瞬間スキップ**。
+       - **戻る（`←` / `Backspace`）**：1つ前の AP 到達状態まで **早回し逆再生**（連打でさらに前の AP へスキップ）。
+       - **`Space` 一時停止／再開**（映像・動画・Web Audio すべて同期停止／再開）、**`B` ブラックアウト切替**、投影画面上の **発光レーザーポインター**（キー／発表者ツールからトグル）。
+       - 早回し時＝音声あり（既定）／逆再生時＝無音（既定）およびオーディオクリップ／AP 単位の個別 ON/OFF オーバーライド。
+     - 動画オブジェクト（`VideoTextureManager.ts`）もプレゼン中の早回し・一時停止・逆再生シーク・ブラックアウトに同期させること。
 
 ---
 
-# Phase 4A 完了報告（ベクター演算・テキスト・数式・コード・グラフ）
+## 5. 次に着手すべきフェーズ（Phase 5）の開始手順
 
-**ステータス**：完了（`phase-4a-done` タグ）。`npm run build` / `npm run test:unit`（7 ファイル・32 テスト）/ `npm run test:e2e`（Phase 1〜4A 全 12 シナリオ）すべて PASS。
+次チャットで Phase 5 を開始する際は、以下の手順で着手すること：
 
-## 新規・主要モジュール
-- `src/renderer/engine/vector/VectorEngine.ts`：ベジェ頂点編集、Paper.js ヘッドレスによる図形結合全5種（unite / subtract / intersect / exclude / fragment）、弧長ベースの線トリミング（`trimStart` / `trimEnd` / `trimOffset`）、頂点パスモーフィング、`resolveShapeBezierPath`。
-- `src/renderer/engine/vector/VectorShapeRasterizer.ts`：カスタム／モーフ／トリム線を RGBA マスク（R=塗り, G=SDF, B=トリム線）へラスタライズ。
-- `src/renderer/engine/webgl/ProceduralTextureCache.ts`：ベクターマスクおよびテキスト／数式／コード／グラフのオーバーレイテクスチャ GPU キャッシュ。
-- `src/renderer/engine/webgl/renderers/`：`TextRenderer`（1文字アニメ・タイピング・カウントアップ・行ハイライト）、`MathLatexRenderer`（オフライン MathJax）、`CodeBlockRenderer`（Prism、`prismInit.ts`）、`ChartRenderer`（全9種）。
-- UI：`VectorVertexOverlay.tsx`（オンキャンバス頂点／ハンドル編集）、`Phase4AInspectorSections.tsx`（テキスト・数式・コード・グラフ用インスペクタとミニ表エディタ）。
-- スキーマ拡張：`src/shared/schema/project.ts`（text / math / code / chart、トリム線、モーフ関連）。
-- テスト：`tests/unit/phase4aVectorTextMathCodeCharts.test.ts`、`tests/e2e/phase4aVectorTextMathCodeCharts.spec.ts`。
-
-## 仕上げ時に修正した根本原因（2件）
-1. **レンダラー起動時クラッシュ**（`ReferenceError: require is not defined`）：`mathjax-full` の `components/version.js` が `PACKAGE_VERSION` 未定義時に `eval("require")` へフォールバックするため。`electron.vite.config.ts` の renderer に `define: { PACKAGE_VERSION: <mathjax-full の version> }` を追加して解消。
-2. **デフォルトカメラ FOV の不一致**：設計（`fov = 2·atan((H/2)/1000)`）に反し `53.13010235°`（= `2·atan(0.5)`）になっており、`Z=0` 上のオブジェクトが 1.08 倍に描画されていた。`56.738092586557165°` に修正（`projectStore.ts` と `project.ts` の2箇所）。これによりピクセル厳密一致（トリム線・パンチ穴の GPU ピクセル検証）が成立。
-
-## Phase 4B への申し送り
-- 残タスク：画像色調／クロマキー／トリミング、動画（MP4/WebM テクスチャ同期）、3D モデル（`.glb`/`.gltf`）、JSON プリセット共有、`@slivie-script` 外部スクリプト（パーサ・サンドボックス・インスペクタ自動 UI・`resources/sample_scripts/`）。
-- **E2E は Electron GUI を起動するため、サンドボックス外で実行する必要がある**（サンドボックス内では `Process failed to launch!`）。
-- 本番バンドルは約 5.2 MB（MathJax・Paper.js・Prism 同梱）。必要なら動的 import でコード分割を検討。
-- 既知の未解決バグ：なし。
+1. **仕様・進捗・セーブポイントの確認**
+   - `SPEC.md`（特に §7「プレゼン実行モード（スライドショー）仕様」）、`IMPLEMENTATION_PLAN.md`（§2.1、§5 Phase 5）、および本 `PROGRESS.md` を読み込む。
+   - `git status` および `git tag` で `phase-4-done` セーブポイント上にいることを確認し、`npm run build && npm run test:unit` がクリーンに PASS することを確認する。
+2. **Phase 5 実装タスク（`IMPLEMENTATION_PLAN.md` §5 Phase 5 準拠）**
+   - `windowManager.ts` / `channels.ts` / `preload/index.ts` / `App.tsx` に `audience`（投影フルスクリーン）＆ `presenter`（発表者ツール）ウィンドウ管理とプレゼン開始／終了制御を実装。
+   - 本番入力ステートマシン（通常再生 1x → 早回し 4x → 次 AP 瞬間スキップ、早回し逆再生＆連打スキップ、`Space` 一時停止、`B` ブラックアウト、レーザーポインター、早回し／逆再生音声ポリシー制御）を実装。
+   - 発表者ツール UI（現在画面プレビュー、次 AP 到達状態プレビュー、経過タイマー、シークバー、操作ボタン、ブラックアウト／レーザートグル）を実装。
+3. **Phase 5 完了ゲートの検証とセーブポイント作成**
+   - 本番ステートマシン全遷移・音声ポリシー・マルチウィンドウ投影＆発表者ツール・ブラックアウト・レーザーポインターを網羅する単体＆Playwright Electron E2E テスト（および既存 Phase 1〜4 全テストのデグレゼロ確認）がすべて PASS したことを確認後、`PROGRESS.md` を更新し `git tag phase-5-done` を作成する。

@@ -1,4 +1,10 @@
-import { AssetRecord, MaterialPreset, SlivieProject } from '../schema/project';
+import {
+  AnimationClipPreset,
+  AssetRecord,
+  EasingPreset,
+  MaterialPreset,
+  SlivieProject,
+} from '../schema/project';
 
 export type DetachablePaneId = 'left' | 'inspector' | 'timeline' | 'viewport-free';
 
@@ -45,6 +51,44 @@ export interface RelinkResult {
   error?: string;
 }
 
+export interface ExportJsonPresetResult {
+  canceled: boolean;
+  filePath?: string;
+  error?: string;
+}
+
+export interface ImportJsonPresetResult {
+  canceled: boolean;
+  filePath?: string;
+  jsonContent?: string;
+  error?: string;
+}
+
+export interface ImportedScriptFile {
+  fileName: string;
+  filePath: string;
+  sourceCode: string;
+  assetRecord: AssetRecord;
+  status: AssetAvailabilityInfo;
+}
+
+export interface ImportScriptResult {
+  canceled: boolean;
+  scripts?: ImportedScriptFile[];
+  error?: string;
+}
+
+export interface SampleScriptFileInfo {
+  fileName: string;
+  filePath: string;
+  sourceCode: string;
+}
+
+export interface UserExtraPresetsData {
+  easingPresets: EasingPreset[];
+  animationPresets: AnimationClipPreset[];
+}
+
 export interface SlivieBridgeAPI {
   // Project File I/O
   openProjectDialog: (explicitPath?: string) => Promise<OpenProjectResult>;
@@ -82,9 +126,26 @@ export interface SlivieBridgeAPI {
     explicitFilePath?: string;
   }) => Promise<RelinkResult>;
 
-  // User Global Presets ("My Presets" persisted across projects)
+  // User Global Presets ("My Presets" persisted across projects) & JSON Preset Exchange (SPEC §6.3)
   loadUserPresets: () => Promise<MaterialPreset[]>;
   saveUserPresets: (presets: MaterialPreset[]) => Promise<boolean>;
+  loadUserExtraPresets: () => Promise<UserExtraPresetsData>;
+  saveUserExtraPresets: (data: UserExtraPresetsData) => Promise<boolean>;
+  exportJsonPresetFile: (params: {
+    suggestedName: string;
+    jsonContent: string;
+    explicitPath?: string;
+  }) => Promise<ExportJsonPresetResult>;
+  importJsonPresetFile: (params?: {
+    explicitPath?: string;
+  }) => Promise<ImportJsonPresetResult>;
+
+  // External Scripts (Level 2 SPEC §6.3)
+  importScriptDialog: (params: {
+    currentProjectPath?: string | null;
+    explicitPaths?: string[];
+  }) => Promise<ImportScriptResult>;
+  listSampleScripts: () => Promise<SampleScriptFileInfo[]>;
 
   // Multi-Window Floating Tear-Off Panes
   detachPane: (paneId: DetachablePaneId) => Promise<boolean>;
@@ -103,6 +164,12 @@ export const IPC_CHANNELS = {
   ASSET_RELINK_SINGLE: 'slivie:asset:relink-single',
   PRESETS_LOAD_USER: 'slivie:presets:load-user',
   PRESETS_SAVE_USER: 'slivie:presets:save-user',
+  PRESETS_LOAD_USER_EXTRA: 'slivie:presets:load-user-extra',
+  PRESETS_SAVE_USER_EXTRA: 'slivie:presets:save-user-extra',
+  PRESET_EXPORT_JSON: 'slivie:preset:export-json',
+  PRESET_IMPORT_JSON: 'slivie:preset:import-json',
+  SCRIPT_IMPORT: 'slivie:script:import',
+  SCRIPT_LIST_SAMPLES: 'slivie:script:list-samples',
   WINDOW_DETACH_PANE: 'slivie:window:detach-pane',
   WINDOW_DOCK_PANE: 'slivie:window:dock-pane',
   WINDOW_GET_DETACHED: 'slivie:window:get-detached',

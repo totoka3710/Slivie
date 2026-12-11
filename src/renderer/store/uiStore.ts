@@ -36,7 +36,7 @@ export type ActiveDialog =
   | 'savePreset'
   | 'chartDataEditor';
 
-export type LeftPaneTab = 'outliner' | 'assets' | 'presets';
+export type LeftPaneTab = 'outliner' | 'assets' | 'presets' | 'scripts';
 
 export interface UIStoreState {
   theme: ThemeMode;

@@ -13,6 +13,11 @@ import {
 } from '@shared/schema/project';
 import { PreviewQuality } from '@renderer/store/uiStore';
 import {
+  EvaluatedSceneSnapshot,
+  evaluateProjectAtTime,
+  isTrackEffectivelyVisible,
+} from '@renderer/engine/evaluator/TimelineEvaluator';
+import {
   BACKGROUND_FRAG_GLSL,
   BLUR_FRAG_GLSL,
   FULLSCREEN_VERT_GLSL,
@@ -31,6 +36,7 @@ interface FramebufferBundle {
 
 export interface RenderFrameParams {
   project: SlivieProject;
+  evaluatedScene?: EvaluatedSceneSnapshot;
   assetStatuses: Record<string, AssetAvailabilityInfo>;
   currentTime: number;
   previewQuality: PreviewQuality;
@@ -239,12 +245,17 @@ export class WebGL2Compositor {
   renderFrame(params: RenderFrameParams): void {
     const {
       project,
+      evaluatedScene,
       assetStatuses,
       currentTime,
       previewQuality,
       effectBypass,
     } = params;
     const gl = this.gl;
+    const resolvedScene =
+      evaluatedScene ?? evaluateProjectAtTime(project, currentTime);
+    const resolvedObjects = resolvedScene.objects;
+    const activeObjectIds = resolvedScene.activeObjectIds;
 
     const canvasW = project.settings.width;
     const canvasH = project.settings.height;
@@ -278,60 +289,52 @@ export class WebGL2Compositor {
 
     // 3. Collect visible scene hierarchy sorted back-to-front
     const trackOrderMap = new Map<string, number>();
-    const hiddenTrackIds = new Set<string>();
+    const visibleTrackIds = new Set<string>();
     project.tracks.forEach((trk, idx) => {
       trackOrderMap.set(trk.id, idx);
-      if (!trk.visible) {
-        hiddenTrackIds.add(trk.id);
+      if (isTrackEffectivelyVisible(trk.id, project.tracks)) {
+        visibleTrackIds.add(trk.id);
       }
     });
 
-    const objectClipByObjId = new Map<
-      string,
-      { trackId: string; startTime: number; duration: number }
-    >();
+    const bestTrackRankByObjId = new Map<string, number>();
     for (const clip of Object.values(project.clips)) {
       if (clip.kind === 'object') {
-        objectClipByObjId.set(clip.objectId, clip);
+        if (!visibleTrackIds.has(clip.trackId)) continue;
+        const inRange =
+          currentTime >= clip.startTime - 1e-4 &&
+          currentTime <= clip.startTime + clip.duration + 1e-4;
+        if (!inRange && bestTrackRankByObjId.has(clip.objectId)) continue;
+        const rank = trackOrderMap.get(clip.trackId) ?? 999;
+        const prev = bestTrackRankByObjId.get(clip.objectId);
+        if (prev === undefined || rank < prev) {
+          bestTrackRankByObjId.set(clip.objectId, rank);
+        }
       }
     }
 
-    const isObjectActive = (obj: SceneObject): boolean => {
-      if (!obj.visible) return false;
-      const clip = objectClipByObjId.get(obj.id);
-      if (clip) {
-        if (hiddenTrackIds.has(clip.trackId)) return false;
-        if (
-          currentTime < clip.startTime - 1e-4 ||
-          currentTime > clip.startTime + clip.duration + 1e-4
-        ) {
-          return false;
-        }
-      }
-      return true;
-    };
+    const isObjectActive = (obj: SceneObject): boolean =>
+      activeObjectIds.has(obj.id);
 
     // Sort helper: smaller Z first (further back); if equal Z, larger trackIndex first (lower track = background)
     const compareDrawOrder = (a: SceneObject, b: SceneObject): number => {
       if (a.space !== b.space) {
         return a.space === 'world' ? -1 : 1; // HUD drawn last
       }
-      const za = computeWorldZ(a.id, project.objects);
-      const zb = computeWorldZ(b.id, project.objects);
+      const za = computeWorldZ(a.id, resolvedObjects);
+      const zb = computeWorldZ(b.id, resolvedObjects);
       if (Math.abs(za - zb) > 1e-4) {
         return za - zb;
       }
-      const clipA = objectClipByObjId.get(a.id);
-      const clipB = objectClipByObjId.get(b.id);
-      const trackIdxA = clipA ? (trackOrderMap.get(clipA.trackId) ?? 999) : 999;
-      const trackIdxB = clipB ? (trackOrderMap.get(clipB.trackId) ?? 999) : 999;
+      const trackIdxA = bestTrackRankByObjId.get(a.id) ?? 999;
+      const trackIdxB = bestTrackRankByObjId.get(b.id) ?? 999;
       return trackIdxB - trackIdxA; // Higher track index (bottom track) drawn first
     };
 
     const childrenByParent = new Map<string | null, SceneObject[]>();
-    for (const obj of Object.values(project.objects)) {
+    for (const obj of Object.values(resolvedObjects)) {
       const parentKey =
-        obj.parentId && project.objects[obj.parentId] ? obj.parentId : null;
+        obj.parentId && resolvedObjects[obj.parentId] ? obj.parentId : null;
       const list = childrenByParent.get(parentKey) ?? [];
       list.push(obj);
       childrenByParent.set(parentKey, list);
@@ -346,7 +349,7 @@ export class WebGL2Compositor {
     const renderSubtree = (node: SceneObject, stencilLevel: number): void => {
       if (!isObjectActive(node)) return;
 
-      const worldMat = computeWorldMat2D(node.id, project.objects);
+      const worldMat = computeWorldMat2D(node.id, resolvedObjects);
 
       // Draw the node itself into accumFbo at current stencilLevel
       this.renderSingleObject({

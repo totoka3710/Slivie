@@ -168,11 +168,49 @@ export function inspectImageDimensions(
   return null;
 }
 
+export function inspectAudioDuration(
+  buf: Buffer,
+  mimeType: string,
+): number | null {
+  try {
+    if (
+      mimeType === 'audio/wav' &&
+      buf.length >= 44 &&
+      buf.toString('ascii', 0, 4) === 'RIFF' &&
+      buf.toString('ascii', 8, 12) === 'WAVE'
+    ) {
+      let byteRate = 0;
+      let dataBytes = 0;
+      let offset = 12;
+      while (offset + 8 <= buf.length) {
+        const chunkId = buf.toString('ascii', offset, offset + 4);
+        const chunkSize = buf.readUInt32LE(offset + 4);
+        const body = offset + 8;
+        if (chunkId === 'fmt ' && body + 12 <= buf.length) {
+          byteRate = buf.readUInt32LE(body + 8);
+        } else if (chunkId === 'data') {
+          dataBytes = Math.min(chunkSize, buf.length - body);
+          break;
+        }
+        offset = body + chunkSize + (chunkSize % 2);
+      }
+      if (byteRate > 0 && dataBytes > 0) {
+        return Math.round((dataBytes / byteRate) * 1000) / 1000;
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function buildAssetDataUrlIfImage(
   filePath: string,
   mimeType: string,
 ): string | undefined {
-  if (!mimeType.startsWith('image/')) return undefined;
+  if (!mimeType.startsWith('image/') && !mimeType.startsWith('audio/')) {
+    return undefined;
+  }
   try {
     const stat = fs.statSync(filePath);
     // Up to 24 MB inline dataUrl or custom slivie-media URL for huge files
@@ -262,12 +300,19 @@ export function importMediaFiles(
 
     let width: number | undefined;
     let height: number | undefined;
+    let duration: number | undefined;
     if (kind === 'image') {
       const headerBuf = fs.readFileSync(absPath);
       const dims = inspectImageDimensions(headerBuf, mimeType);
       if (dims) {
         width = dims.width;
         height = dims.height;
+      }
+    } else if (kind === 'audio') {
+      const headerBuf = fs.readFileSync(absPath);
+      const dur = inspectAudioDuration(headerBuf, mimeType);
+      if (dur && dur > 0) {
+        duration = dur;
       }
     }
 
@@ -281,6 +326,7 @@ export function importMediaFiles(
       byteSize: stat.size,
       width,
       height,
+      duration,
     };
 
     const status: AssetAvailabilityInfo = {

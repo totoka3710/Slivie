@@ -1,9 +1,17 @@
 import { create } from 'zustand';
 import { DetachablePaneId } from '@shared/ipc/channels';
 import { SmartSnapGuide } from '@shared/math/geometry';
+import { SlivieProject } from '@shared/schema/project';
+import {
+  DynamicReleaseSnapshot,
+  PlaybackEvaluationState,
+  PlaybackRuntimeStatus,
+  releaseWaitingActionPoint,
+} from '@renderer/engine/evaluator/TimelineEvaluator';
 
 export type ThemeMode = 'dark' | 'light';
 export type PreviewQuality = 'full' | 'half' | 'quarter';
+export type InspectorFocus = 'object' | 'clip' | 'actionPoint';
 export type ActiveTool =
   | 'select'
   | 'hand'
@@ -30,10 +38,17 @@ export interface UIStoreState {
   previewQuality: PreviewQuality;
   effectBypass: boolean;
 
-  // Selection
+  // Selection & Inspector Focus
   selectedObjectIds: string[];
   selectedClipIds: string[];
   selectedActionPointId: string | null;
+  inspectorFocus: InspectorFocus;
+
+  // Timeline expanded keyframe / Bezier graph drawer
+  expandedClipId: string | null;
+  selectedChannelProperty: string | null;
+  selectedKeyframeId: string | null;
+  apSnapAutoKeyframe: boolean;
 
   // Viewport transform
   viewportZoom: number;
@@ -52,10 +67,14 @@ export interface UIStoreState {
   timelineCollapsed: boolean;
   detachedPanes: DetachablePaneId[];
 
-  // Timeline playback & zoom
+  // Timeline playback, AP wait runtime & zoom
   currentTime: number;
   isPlaying: boolean;
   playbackMode: 'continuous' | 'rehearsal';
+  playbackStatus: PlaybackRuntimeStatus;
+  waitingApId: string | null;
+  apWaitElapsed: number;
+  releaseTransition: DynamicReleaseSnapshot | null;
   timelineZoomPxPerSec: number;
   timelineScrollX: number;
 
@@ -74,8 +93,13 @@ export interface UIStoreState {
 
   selectObjects: (ids: string[], additive?: boolean) => void;
   clearSelection: () => void;
-  selectClips: (ids: string[]) => void;
-  selectActionPoint: (id: string | null) => void;
+  selectClips: (ids: string[], focusInspectorOnClip?: boolean) => void;
+  selectActionPoint: (id: string | null, snapTime?: number) => void;
+  setInspectorFocus: (focus: InspectorFocus) => void;
+
+  setExpandedClipId: (clipId: string | null) => void;
+  setSelectedKeyframe: (property: string | null, keyframeId: string | null) => void;
+  setApSnapAutoKeyframe: (enabled: boolean) => void;
 
   setViewportTransform: (patch: {
     zoom?: number;
@@ -96,8 +120,11 @@ export interface UIStoreState {
 
   setCurrentTime: (time: number) => void;
   setIsPlaying: (playing: boolean) => void;
-  togglePlayPause: () => void;
+  togglePlayPause: (projectDuration?: number) => void;
   setPlaybackMode: (mode: 'continuous' | 'rehearsal') => void;
+  getPlaybackEvaluationState: () => PlaybackEvaluationState;
+  applyPlaybackEvaluationState: (evalState: PlaybackEvaluationState) => void;
+  triggerRehearsalAction: (project: SlivieProject) => boolean;
   setTimelineZoom: (pxPerSec: number) => void;
   setTimelineScrollX: (scrollX: number) => void;
 
@@ -109,9 +136,16 @@ export interface UIStoreState {
     selectedObjectIds: string[];
     selectedClipIds: string[];
     selectedActionPointId: string | null;
+    inspectorFocus: InspectorFocus;
+    expandedClipId: string | null;
+    apSnapAutoKeyframe: boolean;
     currentTime: number;
     isPlaying: boolean;
     playbackMode: 'continuous' | 'rehearsal';
+    playbackStatus: PlaybackRuntimeStatus;
+    waitingApId: string | null;
+    apWaitElapsed: number;
+    releaseTransition: DynamicReleaseSnapshot | null;
     previewQuality: PreviewQuality;
     effectBypass: boolean;
   }) => void;
@@ -127,7 +161,7 @@ function getInitialTheme(): ThemeMode {
   return 'dark';
 }
 
-export const useUIStore = create<UIStoreState>((set) => ({
+export const useUIStore = create<UIStoreState>((set, get) => ({
   theme: getInitialTheme(),
   activeTool: 'select',
   gizmo3dEnabled: false,
@@ -137,6 +171,12 @@ export const useUIStore = create<UIStoreState>((set) => ({
   selectedObjectIds: ['obj_demo_glass'],
   selectedClipIds: [],
   selectedActionPointId: null,
+  inspectorFocus: 'object',
+
+  expandedClipId: null,
+  selectedChannelProperty: null,
+  selectedKeyframeId: null,
+  apSnapAutoKeyframe: true,
 
   viewportZoom: 0.55,
   viewportPanX: 0,
@@ -149,13 +189,17 @@ export const useUIStore = create<UIStoreState>((set) => ({
   leftPaneTab: 'outliner',
   rightPaneWidth: 328,
   rightPaneCollapsed: false,
-  timelineHeight: 236,
+  timelineHeight: 264,
   timelineCollapsed: false,
   detachedPanes: [],
 
   currentTime: 0,
   isPlaying: false,
   playbackMode: 'continuous',
+  playbackStatus: 'stopped',
+  waitingApId: null,
+  apWaitElapsed: 0,
+  releaseTransition: null,
   timelineZoomPxPerSec: 72,
   timelineScrollX: 0,
 
@@ -194,6 +238,7 @@ export const useUIStore = create<UIStoreState>((set) => ({
         return {
           selectedObjectIds: ids,
           selectedActionPointId: null,
+          inspectorFocus: 'object',
         };
       }
       const next = new Set(state.selectedObjectIds);
@@ -207,6 +252,7 @@ export const useUIStore = create<UIStoreState>((set) => ({
       return {
         selectedObjectIds: Array.from(next),
         selectedActionPointId: null,
+        inspectorFocus: 'object',
       };
     }),
 
@@ -215,14 +261,46 @@ export const useUIStore = create<UIStoreState>((set) => ({
       selectedObjectIds: [],
       selectedClipIds: [],
       selectedActionPointId: null,
+      inspectorFocus: 'object',
     }),
 
-  selectClips: (selectedClipIds) => set({ selectedClipIds }),
-  selectActionPoint: (selectedActionPointId) =>
-    set({
+  selectClips: (selectedClipIds, focusInspectorOnClip = false) =>
+    set((state) => ({
+      selectedClipIds,
+      selectedActionPointId: focusInspectorOnClip ? null : state.selectedActionPointId,
+      inspectorFocus: focusInspectorOnClip ? 'clip' : state.inspectorFocus,
+    })),
+
+  selectActionPoint: (selectedActionPointId, snapTime) =>
+    set((state) => ({
       selectedActionPointId,
-      selectedObjectIds: selectedActionPointId ? [] : [],
+      selectedObjectIds: selectedActionPointId ? [] : state.selectedObjectIds,
+      inspectorFocus: selectedActionPointId ? 'actionPoint' : 'object',
+      ...(snapTime !== undefined
+        ? {
+            currentTime: Math.max(0, snapTime),
+            isPlaying: false,
+            playbackStatus: 'stopped' as const,
+            waitingApId: null,
+            apWaitElapsed: 0,
+            releaseTransition: null,
+          }
+        : {}),
+    })),
+
+  setInspectorFocus: (inspectorFocus) => set({ inspectorFocus }),
+
+  setExpandedClipId: (expandedClipId) =>
+    set({
+      expandedClipId,
+      selectedChannelProperty: null,
+      selectedKeyframeId: null,
     }),
+
+  setSelectedKeyframe: (selectedChannelProperty, selectedKeyframeId) =>
+    set({ selectedChannelProperty, selectedKeyframeId }),
+
+  setApSnapAutoKeyframe: (apSnapAutoKeyframe) => set({ apSnapAutoKeyframe }),
 
   setViewportTransform: (patch) =>
     set((state) => ({
@@ -247,15 +325,117 @@ export const useUIStore = create<UIStoreState>((set) => ({
     set({ rightPaneWidth: Math.max(240, Math.min(560, Math.round(width))) }),
   setRightPaneCollapsed: (rightPaneCollapsed) => set({ rightPaneCollapsed }),
   setTimelineHeight: (height) =>
-    set({ timelineHeight: Math.max(140, Math.min(540, Math.round(height))) }),
+    set({ timelineHeight: Math.max(150, Math.min(620, Math.round(height))) }),
   setTimelineCollapsed: (timelineCollapsed) => set({ timelineCollapsed }),
   setDetachedPanes: (detachedPanes) => set({ detachedPanes }),
 
   setCurrentTime: (currentTime) =>
-    set({ currentTime: Math.max(0, currentTime) }),
-  setIsPlaying: (isPlaying) => set({ isPlaying }),
-  togglePlayPause: () => set((state) => ({ isPlaying: !state.isPlaying })),
-  setPlaybackMode: (playbackMode) => set({ playbackMode }),
+    set((state) => ({
+      currentTime: Math.max(0, currentTime),
+      waitingApId: null,
+      apWaitElapsed: 0,
+      releaseTransition: null,
+      playbackStatus: state.isPlaying ? 'playing' : 'stopped',
+    })),
+
+  setIsPlaying: (isPlaying) =>
+    set({
+      isPlaying,
+      playbackStatus: isPlaying ? 'playing' : 'stopped',
+      ...(isPlaying
+        ? {}
+        : {
+            waitingApId: null,
+            apWaitElapsed: 0,
+            releaseTransition: null,
+          }),
+    }),
+
+  togglePlayPause: (projectDuration) =>
+    set((state) => {
+      if (state.isPlaying) {
+        return {
+          isPlaying: false,
+          playbackStatus: 'stopped',
+          waitingApId: null,
+          apWaitElapsed: 0,
+          releaseTransition: null,
+        };
+      }
+      const shouldRewind =
+        projectDuration !== undefined &&
+        state.currentTime >= projectDuration - 1e-3;
+      return {
+        isPlaying: true,
+        playbackStatus: 'playing',
+        currentTime: shouldRewind ? 0 : state.currentTime,
+        waitingApId: null,
+        apWaitElapsed: 0,
+        releaseTransition: null,
+      };
+    }),
+
+  setPlaybackMode: (playbackMode) =>
+    set((state) => ({
+      playbackMode,
+      ...(playbackMode === 'continuous'
+        ? {
+            waitingApId: null,
+            apWaitElapsed: 0,
+            releaseTransition: null,
+            playbackStatus: state.isPlaying ? 'playing' : 'stopped',
+          }
+        : {}),
+    })),
+
+  getPlaybackEvaluationState: () => {
+    const s = get();
+    return {
+      currentTime: s.currentTime,
+      playbackMode: s.playbackMode,
+      status: s.playbackStatus,
+      waitingApId: s.waitingApId,
+      apWaitElapsed: s.apWaitElapsed,
+      releaseTransition: s.releaseTransition,
+    };
+  },
+
+  applyPlaybackEvaluationState: (evalState) =>
+    set({
+      currentTime: evalState.currentTime,
+      playbackStatus: evalState.status,
+      waitingApId: evalState.waitingApId,
+      apWaitElapsed: evalState.apWaitElapsed,
+      releaseTransition: evalState.releaseTransition,
+      isPlaying: evalState.status !== 'stopped',
+    }),
+
+  triggerRehearsalAction: (project) => {
+    const s = get();
+    if (s.playbackMode !== 'rehearsal' || s.playbackStatus !== 'waiting_at_ap') {
+      return false;
+    }
+    const released = releaseWaitingActionPoint(
+      project,
+      s.getPlaybackEvaluationState(),
+    );
+    const apName =
+      project.actionPoints.find((a) => a.id === s.waitingApId)?.name ?? 'AP';
+    set({
+      currentTime: released.currentTime,
+      playbackStatus: released.status,
+      waitingApId: released.waitingApId,
+      apWaitElapsed: released.apWaitElapsed,
+      releaseTransition: released.releaseTransition,
+      isPlaying: released.status !== 'stopped',
+      statusMessage:
+        released.status === 'releasing_cycle'
+          ? `Completing loop cycle for ${apName}...`
+          : `Released ${apName} (Dynamic Zero-Warp Transition)`,
+    });
+    return true;
+  },
+
   setTimelineZoom: (pxPerSec) =>
     set({
       timelineZoomPxPerSec: Math.max(16, Math.min(400, pxPerSec)),
@@ -275,9 +455,16 @@ export const useUIStore = create<UIStoreState>((set) => ({
       selectedObjectIds: payload.selectedObjectIds,
       selectedClipIds: payload.selectedClipIds,
       selectedActionPointId: payload.selectedActionPointId,
+      inspectorFocus: payload.inspectorFocus,
+      expandedClipId: payload.expandedClipId,
+      apSnapAutoKeyframe: payload.apSnapAutoKeyframe,
       currentTime: payload.currentTime,
       isPlaying: payload.isPlaying,
       playbackMode: payload.playbackMode,
+      playbackStatus: payload.playbackStatus,
+      waitingApId: payload.waitingApId,
+      apWaitElapsed: payload.apWaitElapsed,
+      releaseTransition: payload.releaseTransition,
       previewQuality: payload.previewQuality,
       effectBypass: payload.effectBypass,
     });

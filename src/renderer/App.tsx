@@ -18,6 +18,7 @@ import {
   triggerCrossWindowRedo,
   triggerCrossWindowUndo,
 } from './store/windowSync';
+import { useMasterPlaybackLoop } from './engine/useMasterPlaybackLoop';
 import { DetachablePaneId } from '@shared/ipc/channels';
 
 export const App: React.FC = () => {
@@ -32,6 +33,7 @@ export const App: React.FC = () => {
   }, []);
 
   const isMainWindow = !windowParams.isFloating;
+  useMasterPlaybackLoop(isMainWindow);
 
   const project = useProjectStore((s) => s.project);
   const sourceFormat = useProjectStore((s) => s.sourceFormat);
@@ -123,16 +125,51 @@ export const App: React.FC = () => {
 
       if (e.code === 'Space') {
         e.preventDefault();
-        useUIStore.getState().togglePlayPause();
+        useUIStore
+          .getState()
+          .togglePlayPause(useProjectStore.getState().project.settings.duration);
         return;
       }
 
+      if (e.key === 'Enter' || e.key === 'ArrowRight') {
+        const uState = useUIStore.getState();
+        if (
+          uState.playbackMode === 'rehearsal' &&
+          uState.playbackStatus === 'waiting_at_ap'
+        ) {
+          e.preventDefault();
+          uState.triggerRehearsalAction(useProjectStore.getState().project);
+          return;
+        }
+      }
+
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        const sel = useUIStore.getState().selectedObjectIds;
+        const uState = useUIStore.getState();
+        if (
+          uState.inspectorFocus === 'clip' &&
+          uState.selectedClipIds.length > 0
+        ) {
+          e.preventDefault();
+          useProjectStore.getState().deleteClips(uState.selectedClipIds);
+          uState.selectClips([], false);
+          return;
+        }
+        if (
+          uState.inspectorFocus === 'actionPoint' &&
+          uState.selectedActionPointId
+        ) {
+          e.preventDefault();
+          useProjectStore
+            .getState()
+            .removeActionPoint(uState.selectedActionPointId);
+          uState.selectActionPoint(null);
+          return;
+        }
+        const sel = uState.selectedObjectIds;
         if (sel.length > 0) {
           e.preventDefault();
           useProjectStore.getState().deleteObjects(sel);
-          useUIStore.getState().clearSelection();
+          uState.clearSelection();
         }
         return;
       }

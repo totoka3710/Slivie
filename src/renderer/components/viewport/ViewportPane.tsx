@@ -1,5 +1,12 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Diamond, FastForward } from 'lucide-react';
 import { WebGL2Compositor } from '@renderer/engine/webgl/Compositor';
+import {
+  EvaluatedSceneSnapshot,
+  evaluateProjectAtState,
+} from '@renderer/engine/evaluator/TimelineEvaluator';
+import { findSnappedActionPoint } from '@renderer/engine/evaluator/TimelineSnap';
+import { sharedWebAudioEngine } from '@renderer/engine/audio/WebAudioEngine';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { useUIStore } from '@renderer/store/uiStore';
 import {
@@ -30,7 +37,14 @@ export const ViewportPane: React.FC = () => {
   const previewQuality = useUIStore((s) => s.previewQuality);
   const effectBypass = useUIStore((s) => s.effectBypass);
   const selectedObjectIds = useUIStore((s) => s.selectedObjectIds);
+  const selectedClipIds = useUIStore((s) => s.selectedClipIds);
   const currentTime = useUIStore((s) => s.currentTime);
+  const playbackMode = useUIStore((s) => s.playbackMode);
+  const playbackStatus = useUIStore((s) => s.playbackStatus);
+  const waitingApId = useUIStore((s) => s.waitingApId);
+  const apWaitElapsed = useUIStore((s) => s.apWaitElapsed);
+  const releaseTransition = useUIStore((s) => s.releaseTransition);
+  const apSnapAutoKeyframe = useUIStore((s) => s.apSnapAutoKeyframe);
   const zoom = useUIStore((s) => s.viewportZoom);
   const panX = useUIStore((s) => s.viewportPanX);
   const panY = useUIStore((s) => s.viewportPanY);
@@ -40,6 +54,56 @@ export const ViewportPane: React.FC = () => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const compositorRef = useRef<WebGL2Compositor | null>(null);
+  const latestEvaluatedRef = useRef<EvaluatedSceneSnapshot | null>(null);
+
+  const evaluatedScene = useMemo(
+    () =>
+      evaluateProjectAtState(project, {
+        currentTime,
+        playbackMode,
+        status: playbackStatus,
+        waitingApId,
+        apWaitElapsed,
+        releaseTransition,
+      }),
+    [
+      project,
+      currentTime,
+      playbackMode,
+      playbackStatus,
+      waitingApId,
+      apWaitElapsed,
+      releaseTransition,
+    ],
+  );
+  latestEvaluatedRef.current = evaluatedScene;
+
+  const snappedAp = useMemo(
+    () =>
+      apSnapAutoKeyframe ? findSnappedActionPoint(project, currentTime) : null,
+    [project, currentTime, apSnapAutoKeyframe],
+  );
+
+  // Mutual Highlight (SPEC.md §5.2): Objects targeted by currently selected AnimationClip(s)
+  const highlightedTargetBadgeMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const cid of selectedClipIds) {
+      const clip = project.clips[cid];
+      if (clip && clip.kind === 'animation') {
+        clip.targetObjectIds.forEach((oid, idx) => {
+          if (evaluatedScene.objects[oid] && !map.has(oid)) {
+            map.set(
+              oid,
+              clip.targetObjectIds.length > 1
+                ? `${clip.name} #${idx + 1}`
+                : clip.name,
+            );
+          }
+        });
+      }
+    }
+    return map;
+  }, [selectedClipIds, project.clips, evaluatedScene.objects]);
 
   const [stageSize, setStageSize] = useState({ width: 800, height: 500 });
   const [asyncTexTick, setAsyncTexTick] = useState(0);
@@ -129,6 +193,27 @@ export const ViewportPane: React.FC = () => {
             compositorRef.current!.readPixelAtCanvasCoord(cx, cy),
         };
       },
+      getEvaluatedScene: () => {
+        const snap = latestEvaluatedRef.current;
+        if (!snap) return null;
+        return {
+          timelineTime: snap.timelineTime,
+          activeObjectIds: Array.from(snap.activeObjectIds),
+          activeCameraId: snap.activeCameraId,
+          objects: snap.objects,
+        };
+      },
+      getAudioDiagnostics: () => sharedWebAudioEngine.getDiagnostics(),
+      importMediaPaths: async (paths: string[]) => {
+        if (!window.slivieApi) return [];
+        const pState = useProjectStore.getState();
+        const res = await window.slivieApi.importMediaDialog({
+          currentProjectPath: pState.currentFilePath,
+          explicitPaths: paths,
+        });
+        if (res.canceled || !res.assets) return [];
+        return pState.registerImportedAssets(res.assets, true);
+      },
     };
 
     return () => {
@@ -138,11 +223,12 @@ export const ViewportPane: React.FC = () => {
     };
   }, []);
 
-  // Render WebGL2 frame whenever state updates
+  // Render WebGL2 frame whenever state or evaluated animation snapshot updates
   useEffect(() => {
     if (!compositorRef.current) return;
     compositorRef.current.renderFrame({
       project,
+      evaluatedScene,
       assetStatuses,
       currentTime,
       previewQuality,
@@ -150,6 +236,7 @@ export const ViewportPane: React.FC = () => {
     });
   }, [
     project,
+    evaluatedScene,
     assetStatuses,
     currentTime,
     previewQuality,
@@ -178,7 +265,7 @@ export const ViewportPane: React.FC = () => {
     });
   };
 
-  // Hit test front-to-back matching draw priority
+  // Hit test front-to-back matching draw priority against live evaluated scene
   const pickTopObjectAt = (canvasX: number, canvasY: number): string | null => {
     const trackOrderMap = new Map<string, number>();
     project.tracks.forEach((t, idx) => trackOrderMap.set(t.id, idx));
@@ -186,15 +273,19 @@ export const ViewportPane: React.FC = () => {
     const clipTrackByObj = new Map<string, number>();
     for (const clip of Object.values(project.clips)) {
       if (clip.kind === 'object') {
-        clipTrackByObj.set(
-          clip.objectId,
-          trackOrderMap.get(clip.trackId) ?? 999,
-        );
+        const rank = trackOrderMap.get(clip.trackId) ?? 999;
+        const prev = clipTrackByObj.get(clip.objectId);
+        if (prev === undefined || rank < prev) {
+          clipTrackByObj.set(clip.objectId, rank);
+        }
       }
     }
 
-    const candidates = Object.values(project.objects)
-      .filter((o) => o.visible && !o.locked)
+    const candidates = Object.values(evaluatedScene.objects)
+      .filter(
+        (o) =>
+          evaluatedScene.activeObjectIds.has(o.id) && !project.objects[o.id]?.locked,
+      )
       .sort((a, b) => {
         const ta = clipTrackByObj.get(a.id) ?? 999;
         const tb = clipTrackByObj.get(b.id) ?? 999;
@@ -202,23 +293,26 @@ export const ViewportPane: React.FC = () => {
       });
 
     for (const obj of candidates) {
-      if (hitTestObjectAtCanvasPoint(obj, project.objects, canvasX, canvasY)) {
+      if (
+        hitTestObjectAtCanvasPoint(obj, evaluatedScene.objects, canvasX, canvasY)
+      ) {
         return obj.id;
       }
     }
     return null;
   };
 
-  // Dragging object on XY plane (with Smart Snapping & Alt snap bypass)
+  // Dragging object on XY plane (with Smart Snapping, Alt snap bypass, and AP Snap Auto-Keyframing)
   const startObjectDrag = (
     e: React.PointerEvent<HTMLElement>,
     objectId: string,
   ): void => {
-    const obj = project.objects[objectId];
-    if (!obj || obj.locked) return;
+    const baseObj = project.objects[objectId];
+    const evalObj = evaluatedScene.objects[objectId];
+    if (!baseObj || !evalObj || baseObj.locked) return;
 
     const startCanvas = clientToCanvas(e.clientX, e.clientY);
-    const startWorld = computeWorldMat2D(objectId, project.objects);
+    const startWorld = computeWorldMat2D(objectId, evaluatedScene.objects);
     const startWorldCenterX = startWorld.tx;
     const startWorldCenterY = startWorld.ty;
     const txKey = `drag_xy_${objectId}_${Date.now()}`;
@@ -231,7 +325,12 @@ export const ViewportPane: React.FC = () => {
       const rawWorldY = startWorldCenterY + (currCanvas.y - startCanvas.y);
 
       const pState = useProjectStore.getState();
-      const currentObj = pState.project.objects[objectId];
+      const uState = useUIStore.getState();
+      const liveEval = evaluateProjectAtState(
+        pState.project,
+        uState.getPlaybackEvaluationState(),
+      );
+      const currentObj = liveEval.objects[objectId];
       if (!currentObj) return;
 
       const snap = computeCanvasSnap({
@@ -240,7 +339,7 @@ export const ViewportPane: React.FC = () => {
         targetWidth: currentObj.transform.width * currentObj.transform.scaleX,
         targetHeight: currentObj.transform.height * currentObj.transform.scaleY,
         excludeIds: new Set([objectId]),
-        objects: pState.project.objects,
+        objects: liveEval.objects,
         canvasWidth: pState.project.settings.width,
         canvasHeight: pState.project.settings.height,
         guides: pState.project.settings.guides,
@@ -251,17 +350,14 @@ export const ViewportPane: React.FC = () => {
         disableSnap: ev.altKey, // SPEC §2.2: Alt temporarily disables snapping
       });
 
-      useUIStore.getState().setActiveSnapGuides(snap.activeGuides);
+      uState.setActiveSnapGuides(snap.activeGuides);
 
       let localX = snap.x;
       let localY = snap.y;
-      if (
-        currentObj.parentId &&
-        pState.project.objects[currentObj.parentId]
-      ) {
+      if (currentObj.parentId && liveEval.objects[currentObj.parentId]) {
         const parentWorld = computeWorldMat2D(
           currentObj.parentId,
-          pState.project.objects,
+          liveEval.objects,
         );
         const localPt = transformPoint2D(
           invertMat2D(parentWorld),
@@ -272,14 +368,24 @@ export const ViewportPane: React.FC = () => {
         localY = localPt.y;
       }
 
-      pState.updateObjectTransform(
+      const res = pState.applyTransformAtPlayhead(
         objectId,
         {
           x: Math.round(localX * 100) / 100,
           y: Math.round(localY * 100) / 100,
         },
+        uState.currentTime,
+        uState.apSnapAutoKeyframe,
         txKey,
       );
+      if (res.mode === 'ap_keyframe' && res.apId) {
+        const apName =
+          pState.project.actionPoints.find((a) => a.id === res.apId)?.name ??
+          'AP';
+        uState.setStatusMessage(
+          `AP Snap Editing: Auto-keyframed To Animation → ${apName}`,
+        );
+      }
     };
 
     const onUp = (): void => {
@@ -384,6 +490,10 @@ export const ViewportPane: React.FC = () => {
 
   const primarySelected =
     selectedObjectIds.length > 0
+      ? evaluatedScene.objects[selectedObjectIds[0]]
+      : undefined;
+  const primarySelectedBase =
+    selectedObjectIds.length > 0
       ? project.objects[selectedObjectIds[0]]
       : undefined;
 
@@ -392,7 +502,9 @@ export const ViewportPane: React.FC = () => {
     dirX: -1 | 0 | 1,
     dirY: -1 | 0 | 1,
   ): void => {
-    if (!primarySelected || primarySelected.locked) return;
+    if (!primarySelected || !primarySelectedBase || primarySelectedBase.locked) {
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
 
@@ -412,14 +524,17 @@ export const ViewportPane: React.FC = () => {
       const dy = (ev.clientY - startClientY) / zoom;
       const nextW = Math.max(12, origW + dx * dirX);
       const nextH = Math.max(12, origH + dy * dirY);
-      useProjectStore.getState().updateObjectTransform(
+      const uState = useUIStore.getState();
+      useProjectStore.getState().applyTransformAtPlayhead(
         objId,
         {
           width: Math.round(nextW),
           height: Math.round(nextH),
-          x: Math.round((origX + ((nextW - origW) * 0.5 * dirX)) * 100) / 100,
-          y: Math.round((origY + ((nextH - origH) * 0.5 * dirY)) * 100) / 100,
+          x: Math.round((origX + (nextW - origW) * 0.5 * dirX) * 100) / 100,
+          y: Math.round((origY + (nextH - origH) * 0.5 * dirY) * 100) / 100,
         },
+        uState.currentTime,
+        uState.apSnapAutoKeyframe,
         txKey,
       );
     };
@@ -433,12 +548,14 @@ export const ViewportPane: React.FC = () => {
   };
 
   const startRotateSelected = (e: React.PointerEvent<HTMLDivElement>): void => {
-    if (!primarySelected || primarySelected.locked) return;
+    if (!primarySelected || !primarySelectedBase || primarySelectedBase.locked) {
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
 
     const objId = primarySelected.id;
-    const worldMat = computeWorldMat2D(objId, project.objects);
+    const worldMat = computeWorldMat2D(objId, evaluatedScene.objects);
     const txKey = `rotate_${objId}_${Date.now()}`;
     useProjectStore.getState().beginTransaction(txKey);
 
@@ -450,9 +567,16 @@ export const ViewportPane: React.FC = () => {
       const snappedDeg = ev.shiftKey
         ? Math.round(angleDeg / 15) * 15
         : Math.round(angleDeg * 10) / 10;
+      const uState = useUIStore.getState();
       useProjectStore
         .getState()
-        .updateObjectTransform(objId, { rz: snappedDeg }, txKey);
+        .applyTransformAtPlayhead(
+          objId,
+          { rz: snappedDeg },
+          uState.currentTime,
+          uState.apSnapAutoKeyframe,
+          txKey,
+        );
     };
     const onUp = (): void => {
       window.removeEventListener('pointermove', onMove);
@@ -468,7 +592,9 @@ export const ViewportPane: React.FC = () => {
     e: React.PointerEvent<HTMLDivElement>,
     axis: 'z' | 'rx' | 'ry',
   ): void => {
-    if (!primarySelected || primarySelected.locked) return;
+    if (!primarySelected || !primarySelectedBase || primarySelectedBase.locked) {
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
 
@@ -481,12 +607,17 @@ export const ViewportPane: React.FC = () => {
 
     const onMove = (ev: PointerEvent): void => {
       const delta =
-        axis === 'ry' ? (ev.clientX - startX) * 0.45 : -(ev.clientY - startY) * (axis === 'z' ? 2.0 : 0.45);
+        axis === 'ry'
+          ? (ev.clientX - startX) * 0.45
+          : -(ev.clientY - startY) * (axis === 'z' ? 2.0 : 0.45);
+      const uState = useUIStore.getState();
       useProjectStore
         .getState()
-        .updateObjectTransform(
+        .applyTransformAtPlayhead(
           objId,
           { [axis]: Math.round((origVal + delta) * 10) / 10 },
+          uState.currentTime,
+          uState.apSnapAutoKeyframe,
           txKey,
         );
     };
@@ -500,7 +631,7 @@ export const ViewportPane: React.FC = () => {
   };
 
   const selectedWorldMat = primarySelected
-    ? computeWorldMat2D(primarySelected.id, project.objects)
+    ? computeWorldMat2D(primarySelected.id, evaluatedScene.objects)
     : null;
 
   return (
@@ -614,6 +745,117 @@ export const ViewportPane: React.FC = () => {
               }
             />
           ))}
+        </div>
+
+        {/* Mutual Highlight Overlays for Selected AnimationClip Target Objects (SPEC.md §5.2) */}
+        {Array.from(highlightedTargetBadgeMap.entries()).map(([oid, badge]) => {
+          const tObj = evaluatedScene.objects[oid];
+          if (!tObj) return null;
+          const wMat = computeWorldMat2D(oid, evaluatedScene.objects);
+          return (
+            <div
+              key={`anim-hl-${oid}`}
+              style={{
+                position: 'absolute',
+                left: canvasScreenLeft + wMat.tx * zoom,
+                top: canvasScreenTop + wMat.ty * zoom,
+                width: tObj.transform.width * tObj.transform.scaleX * zoom,
+                height: tObj.transform.height * tObj.transform.scaleY * zoom,
+                transform: `translate(-50%, -50%) rotate(${tObj.transform.rz}deg)`,
+                border: '2px dashed #c084fc',
+                boxShadow: '0 0 0 1px rgba(192, 132, 252, 0.35)',
+                pointerEvents: 'none',
+              }}
+              data-testid={`viewport-anim-target-highlight-${oid}`}
+            >
+              <span
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  top: -20,
+                  background: '#9333ea',
+                  color: '#ffffff',
+                  fontSize: 9.5,
+                  fontWeight: 700,
+                  padding: '1px 6px',
+                  borderRadius: 4,
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {badge}
+              </span>
+            </div>
+          );
+        })}
+
+        {/* AP Snap Editing Indicator & Rehearsal AP Release Overlay */}
+        <div
+          style={{
+            position: 'absolute',
+            top: rulerOffset + 10,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            display: 'flex',
+            gap: 8,
+            alignItems: 'center',
+            zIndex: 25,
+            pointerEvents: 'none',
+          }}
+        >
+          {snappedAp && playbackStatus === 'stopped' && (
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '4px 10px',
+                borderRadius: 999,
+                background: 'rgba(245, 158, 11, 0.92)',
+                color: '#0b0e14',
+                fontSize: 11,
+                fontWeight: 700,
+                boxShadow: '0 4px 16px rgba(0,0,0,0.45)',
+              }}
+              data-testid="viewport-ap-snap-badge"
+            >
+              <Diamond size={11} />
+              <span>
+                AP Snap Active ({snappedAp.name}) — Move/Transform to Auto-Keyframe
+              </span>
+            </div>
+          )}
+
+          {playbackMode === 'rehearsal' &&
+            playbackStatus === 'waiting_at_ap' &&
+            waitingApId && (
+              <button
+                className="slv-btn slv-btn-primary"
+                style={{
+                  pointerEvents: 'auto',
+                  height: 28,
+                  padding: '0 12px',
+                  borderRadius: 999,
+                  fontWeight: 700,
+                  boxShadow: '0 4px 18px rgba(0,0,0,0.5)',
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  useUIStore
+                    .getState()
+                    .triggerRehearsalAction(useProjectStore.getState().project);
+                }}
+                data-testid="viewport-rehearsal-release-btn"
+              >
+                <FastForward size={13} />
+                <span>
+                  Waiting at{' '}
+                  {project.actionPoints.find((a) => a.id === waitingApId)
+                    ?.name ?? 'AP'}{' '}
+                  — Click or Enter / → to Release
+                </span>
+              </button>
+            )}
         </div>
 
         {/* Selection Bounding Box + 2D/3D Gizmo Overlay */}

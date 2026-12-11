@@ -11,6 +11,13 @@ import {
   computeWorldMat2DFromProject,
 } from './storeHelpers';
 import {
+  AnimationClip,
+  AudioClip,
+  BezierEasingSpec,
+  CameraClip,
+  createAnimationClip,
+  createAudioClip,
+  createCameraClip,
   createContainerObject,
   createDefaultProject,
   createId,
@@ -20,10 +27,12 @@ import {
   FillSpec,
   GlassSpec,
   GuideLine,
+  KeyframeNode,
   MaterialPreset,
   MaterialSpec,
   ObjectClip,
   ProjectSettings,
+  PropertyChannel,
   SceneObject,
   ShapePrimitive,
   SlivieProject,
@@ -41,6 +50,12 @@ import {
   ProjectSourceFormat,
 } from '@shared/ipc/channels';
 import { invertMat2D, transformPoint2D } from '@shared/math/geometry';
+import { createEasingFromPreset } from '@shared/math/easing';
+import {
+  evaluateProjectAtTime,
+  getObjectPropertyByPath,
+} from '@renderer/engine/evaluator/TimelineEvaluator';
+import { findSnappedActionPoint } from '@renderer/engine/evaluator/TimelineSnap';
 
 enablePatches();
 
@@ -213,19 +228,122 @@ export interface ProjectStoreState {
   ) => void;
   simulateAssetOfflineForPathChange: (assetId: string, brokenPath: string) => void;
 
-  // Tracks, Clips & Action Points
+  // Tracks, Clips, Keyframes & Action Points
   addTrack: (name?: string) => string;
+  addGroupTrack: (name?: string) => string;
+  toggleTrackCollapse: (trackId: string) => void;
+  setTrackParentGroup: (trackId: string, parentGroupId: string | null) => boolean;
   removeTrack: (trackId: string) => void;
   updateTrack: (
     trackId: string,
-    patch: Partial< Omit<TimelineTrack, 'id'> >,
+    patch: Partial<Omit<TimelineTrack, 'id'>>,
   ) => void;
   reorderTrack: (trackId: string, targetIndex: number) => void;
-  updateClipTiming: (
+
+  addObjectClip: (
+    objectId: string,
+    options?: { trackId?: string; startTime?: number; duration?: number },
+  ) => string | null;
+  addAnimationClip: (params?: {
+    trackId?: string;
+    targetObjectIds?: string[];
+    startTime?: number;
+    duration?: number;
+    staggerSeconds?: number;
+    interpolationMode?: 'to' | 'by';
+    byOperation?: 'add' | 'multiply';
+    loopUntilNextAP?: boolean;
+    byWave?: AnimationClip['byWave'];
+    name?: string;
+    channels?: PropertyChannel[];
+  }) => string;
+  updateAnimationClip: (
     clipId: string,
-    patch: { startTime?: number; duration?: number; trackId?: string },
+    patch: Partial<Omit<AnimationClip, 'id' | 'kind'>>,
     transactionKey?: string,
   ) => void;
+  setAnimationClipTargets: (clipId: string, targetObjectIds: string[]) => void;
+  addAnimationChannel: (
+    clipId: string,
+    property: string,
+    playheadTime?: number,
+  ) => void;
+  removeAnimationChannel: (clipId: string, property: string) => void;
+  upsertAnimationKeyframe: (
+    clipId: string,
+    property: string,
+    keyframe: {
+      id?: string;
+      offset: number;
+      value: number | string;
+      fromCurrent?: boolean;
+      easing?: BezierEasingSpec;
+    },
+    transactionKey?: string,
+  ) => string;
+  updateAnimationKeyframe: (
+    clipId: string,
+    property: string,
+    keyframeId: string,
+    patch: Partial<Omit<KeyframeNode, 'id'>>,
+    transactionKey?: string,
+  ) => void;
+  removeAnimationKeyframe: (
+    clipId: string,
+    property: string,
+    keyframeId: string,
+  ) => void;
+  applyEasingToClipOrKeyframe: (
+    params: {
+      clipId: string;
+      property?: string;
+      keyframeId?: string;
+      easing: BezierEasingSpec;
+    },
+    transactionKey?: string,
+  ) => void;
+
+  addAudioClipFromAsset: (
+    assetId: string,
+    options?: { trackId?: string; startTime?: number; duration?: number },
+  ) => string | null;
+  updateAudioClip: (
+    clipId: string,
+    patch: Partial<Omit<AudioClip, 'id' | 'kind'>>,
+    transactionKey?: string,
+  ) => void;
+
+  addCameraNode: (name?: string) => string;
+  addCameraClip: (
+    cameraId?: string,
+    options?: { trackId?: string; startTime?: number; duration?: number },
+  ) => string;
+  updateCameraClip: (
+    clipId: string,
+    patch: Partial<Omit<CameraClip, 'id' | 'kind'>>,
+    transactionKey?: string,
+  ) => void;
+
+  deleteClips: (clipIds: string[]) => void;
+  updateClipTiming: (
+    clipId: string,
+    patch: {
+      startTime?: number;
+      duration?: number;
+      trackId?: string;
+      trimIn?: number;
+    },
+    transactionKey?: string,
+  ) => void;
+
+  applyTransformAtPlayhead: (
+    objectId: string,
+    patch: Partial<Transform3D>,
+    playheadTime: number,
+    apSnapEnabled?: boolean,
+    transactionKey?: string,
+  ) => { mode: 'direct' | 'ap_keyframe'; clipId?: string; apId?: string };
+
   addActionPoint: (time: number, name?: string) => string;
   updateActionPoint: (
     apId: string,
@@ -992,6 +1110,21 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
             startTime: 0,
             duration: draft.settings.duration,
           };
+        } else if (placeOnCanvas && record.kind === 'audio') {
+          const targetTrack =
+            draft.tracks.find((t) => !t.isGroup && !t.locked) ?? draft.tracks[0];
+          const trackId = targetTrack?.id ?? 'trk_1';
+          const clipDur = Math.min(
+            draft.settings.duration,
+            Math.max(0.2, record.duration ?? 4),
+          );
+          const audioClip = createAudioClip({
+            trackId,
+            assetId: record.id,
+            startTime: 0,
+            duration: clipDur,
+          });
+          draft.clips[audioClip.id] = audioClip;
         }
       }
     });
@@ -1058,14 +1191,86 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
     return track.id;
   },
 
+  addGroupTrack: (name) => {
+    const state = get();
+    const groupCount = state.project.tracks.filter((t) => t.isGroup).length + 1;
+    const folderTrack = createTrack({
+      name: name ?? `Folder Group ${groupCount}`,
+      colorLabel: '#f59e0b',
+      isGroup: true,
+    });
+    get().mutateProject(`Add ${folderTrack.name}`, (draft) => {
+      draft.tracks.unshift(folderTrack);
+    });
+    return folderTrack.id;
+  },
+
+  toggleTrackCollapse: (trackId) => {
+    get().mutateProject('Toggle Folder Track Collapse', (draft) => {
+      const track = draft.tracks.find((t) => t.id === trackId);
+      if (track && track.isGroup) {
+        track.collapsed = !track.collapsed;
+      }
+    });
+  },
+
+  setTrackParentGroup: (trackId, parentGroupId) => {
+    const state = get();
+    const target = state.project.tracks.find((t) => t.id === trackId);
+    if (!target) return false;
+    if (target.parentTrackId === parentGroupId) return false;
+
+    if (parentGroupId) {
+      const parent = state.project.tracks.find((t) => t.id === parentGroupId);
+      if (!parent || !parent.isGroup || parent.id === trackId) return false;
+      // Prevent group cycle
+      let curr: string | null = parent.parentTrackId;
+      const seen = new Set<string>([trackId]);
+      while (curr) {
+        if (seen.has(curr)) return false;
+        seen.add(curr);
+        curr =
+          state.project.tracks.find((t) => t.id === curr)?.parentTrackId ?? null;
+      }
+    }
+
+    get().mutateProject('Assign Track Folder', (draft) => {
+      const trkIdx = draft.tracks.findIndex((t) => t.id === trackId);
+      if (trkIdx === -1) return;
+      const trk = draft.tracks[trkIdx];
+      trk.parentTrackId = parentGroupId;
+
+      if (parentGroupId) {
+        const parentIdx = draft.tracks.findIndex((t) => t.id === parentGroupId);
+        if (parentIdx !== -1 && trkIdx < parentIdx) {
+          const [moved] = draft.tracks.splice(trkIdx, 1);
+          const newParentIdx = draft.tracks.findIndex(
+            (t) => t.id === parentGroupId,
+          );
+          draft.tracks.splice(newParentIdx + 1, 0, moved);
+        }
+      }
+    });
+    return true;
+  },
+
   removeTrack: (trackId) => {
     const state = get();
     if (state.project.tracks.length <= 1) return;
     get().mutateProject('Remove Track', (draft) => {
       const idx = draft.tracks.findIndex((t) => t.id === trackId);
       if (idx === -1) return;
+      const removed = draft.tracks[idx];
       draft.tracks.splice(idx, 1);
-      const fallbackTrackId = draft.tracks[0]?.id;
+
+      for (const t of draft.tracks) {
+        if (t.parentTrackId === trackId) {
+          t.parentTrackId = removed.parentTrackId ?? null;
+        }
+      }
+
+      const fallbackTrackId =
+        draft.tracks.find((t) => !t.isGroup)?.id ?? draft.tracks[0]?.id;
       for (const [clipId, clip] of Object.entries(draft.clips)) {
         if (clip.trackId === trackId) {
           if (fallbackTrackId) {
@@ -1096,6 +1301,527 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
     });
   },
 
+  addObjectClip: (objectId, options = {}) => {
+    const state = get();
+    if (!state.project.objects[objectId]) return null;
+    const clipId = createId('clp');
+    const fallbackTrack =
+      state.project.tracks.find((t) => !t.isGroup && !t.locked) ??
+      state.project.tracks[0];
+    const trackId = options.trackId ?? fallbackTrack?.id ?? 'trk_1';
+
+    get().mutateProject('Add Object Clip', (draft) => {
+      draft.clips[clipId] = {
+        id: clipId,
+        kind: 'object',
+        trackId: draft.tracks.some((t) => t.id === trackId)
+          ? trackId
+          : draft.tracks[0].id,
+        objectId,
+        startTime: Math.max(0, options.startTime ?? 0),
+        duration: Math.max(
+          0.1,
+          options.duration ?? draft.settings.duration,
+        ),
+      };
+    });
+    return clipId;
+  },
+
+  addAnimationClip: (params = {}) => {
+    const state = get();
+    const fallbackTrack =
+      state.project.tracks.find((t) => !t.isGroup && !t.locked) ??
+      state.project.tracks[0];
+    const trackId = params.trackId ?? fallbackTrack?.id ?? 'trk_1';
+    const targetIds =
+      params.targetObjectIds ??
+      Object.keys(state.project.objects).slice(0, 1);
+    const startTime = Math.max(0, params.startTime ?? 0);
+    const mode = params.interpolationMode ?? 'to';
+
+    let initialChannels = params.channels;
+    if (!initialChannels) {
+      const firstObjId = targetIds[0];
+      const snap = evaluateProjectAtTime(state.project, startTime);
+      const startObj = firstObjId ? snap.objects[firstObjId] : undefined;
+      const startX = startObj ? startObj.transform.x : 960;
+      const defaultEasing = createEasingFromPreset('easeInOut');
+
+      initialChannels = [
+        {
+          property: 'transform.x',
+          keyframes:
+            mode === 'to'
+              ? [
+                  {
+                    id: createId('kf'),
+                    offset: 0,
+                    value: Math.round(startX * 100) / 100,
+                    fromCurrent: true,
+                    easing: { ...defaultEasing },
+                  },
+                  {
+                    id: createId('kf'),
+                    offset: 1,
+                    value: Math.round((startX + 220) * 100) / 100,
+                    easing: { ...defaultEasing },
+                  },
+                ]
+              : [
+                  {
+                    id: createId('kf'),
+                    offset: 0,
+                    value: params.byOperation === 'multiply' ? 1 : 0,
+                    easing: { ...defaultEasing },
+                  },
+                  {
+                    id: createId('kf'),
+                    offset: 1,
+                    value: params.byOperation === 'multiply' ? 1.4 : 120,
+                    easing: { ...defaultEasing },
+                  },
+                ],
+        },
+      ];
+    }
+
+    const animClip = createAnimationClip({
+      trackId,
+      targetObjectIds: targetIds,
+      startTime,
+      duration: params.duration ?? 1.2,
+      staggerSeconds: params.staggerSeconds ?? (targetIds.length > 1 ? 0.15 : 0),
+      interpolationMode: mode,
+      byOperation: params.byOperation ?? 'add',
+      loopUntilNextAP: params.loopUntilNextAP ?? false,
+      byWave: params.byWave,
+      name: params.name,
+      channels: initialChannels,
+    });
+
+    get().mutateProject(`Add ${animClip.name}`, (draft) => {
+      if (draft.tracks.length === 0) {
+        draft.tracks.push(createTrack({ id: trackId, name: 'Track 1' }));
+      }
+      if (!draft.tracks.some((t) => t.id === animClip.trackId)) {
+        animClip.trackId = draft.tracks[0].id;
+      }
+      draft.clips[animClip.id] = animClip;
+    });
+
+    return animClip.id;
+  },
+
+  updateAnimationClip: (clipId, patch, txKey) => {
+    get().mutateProject(
+      'Update Animation Clip',
+      (draft) => {
+        const clip = draft.clips[clipId];
+        if (!clip || clip.kind !== 'animation') return;
+        if (patch.name !== undefined) clip.name = patch.name;
+        if (patch.trackId !== undefined && draft.tracks.some((t) => t.id === patch.trackId)) {
+          clip.trackId = patch.trackId;
+        }
+        if (patch.targetObjectIds !== undefined) {
+          clip.targetObjectIds = [...patch.targetObjectIds];
+        }
+        if (patch.staggerSeconds !== undefined) {
+          clip.staggerSeconds = Math.max(0, patch.staggerSeconds);
+        }
+        if (patch.startTime !== undefined) {
+          clip.startTime = Math.max(0, patch.startTime);
+        }
+        if (patch.duration !== undefined) {
+          clip.duration = Math.max(0.05, patch.duration);
+        }
+        if (patch.interpolationMode !== undefined) {
+          clip.interpolationMode = patch.interpolationMode;
+        }
+        if (patch.byOperation !== undefined) {
+          clip.byOperation = patch.byOperation;
+        }
+        if (patch.loopUntilNextAP !== undefined) {
+          clip.loopUntilNextAP = patch.loopUntilNextAP;
+        }
+        if (patch.byWave !== undefined) {
+          clip.byWave = structuredClone(patch.byWave);
+        }
+        if (patch.channels !== undefined) {
+          clip.channels = structuredClone(patch.channels);
+        }
+      },
+      txKey,
+    );
+  },
+
+  setAnimationClipTargets: (clipId, targetObjectIds) => {
+    get().mutateProject('Set Animation Targets', (draft) => {
+      const clip = draft.clips[clipId];
+      if (!clip || clip.kind !== 'animation') return;
+      clip.targetObjectIds = Array.from(new Set(targetObjectIds)).filter((id) =>
+        Boolean(draft.objects[id]),
+      );
+    });
+  },
+
+  addAnimationChannel: (clipId, property, playheadTime) => {
+    const state = get();
+    const clip = state.project.clips[clipId];
+    if (!clip || clip.kind !== 'animation') return;
+    if (clip.channels.some((c) => c.property === property)) return;
+
+    const refTime = playheadTime ?? clip.startTime;
+    const snap = evaluateProjectAtTime(state.project, refTime);
+    const firstObj = clip.targetObjectIds[0]
+      ? snap.objects[clip.targetObjectIds[0]]
+      : Object.values(snap.objects)[0];
+
+    const currentVal =
+      (firstObj ? getObjectPropertyByPath(firstObj, property) : undefined) ?? 0;
+    const easing = createEasingFromPreset('easeInOut');
+
+    let kf0Val: number | string = currentVal;
+    let kf1Val: number | string = currentVal;
+    if (clip.interpolationMode === 'by') {
+      if (clip.byOperation === 'multiply') {
+        kf0Val = 1;
+        kf1Val = 1.25;
+      } else if (clip.byWave?.enabled) {
+        kf0Val = 24;
+        kf1Val = 24;
+      } else {
+        kf0Val = 0;
+        kf1Val =
+          property.includes('opacity') || property.includes('scale')
+            ? 0.25
+            : 80;
+      }
+    } else if (typeof currentVal === 'number') {
+      if (property === 'material.opacity' || property === 'material.fill.opacity') {
+        kf1Val = currentVal > 0.5 ? 0.2 : 1.0;
+      } else if (property.includes('scale')) {
+        kf1Val = Math.round((currentVal + 0.25) * 100) / 100;
+      } else {
+        kf1Val = Math.round((currentVal + 80) * 100) / 100;
+      }
+    } else if (typeof currentVal === 'string' && currentVal.startsWith('#')) {
+      kf1Val = '#38bdf8';
+    }
+
+    get().mutateProject(`Add Channel ${property}`, (draft) => {
+      const targetClip = draft.clips[clipId];
+      if (!targetClip || targetClip.kind !== 'animation') return;
+      if (targetClip.channels.some((c) => c.property === property)) return;
+      targetClip.channels.push({
+        property,
+        keyframes: [
+          {
+            id: createId('kf'),
+            offset: 0,
+            value: kf0Val,
+            fromCurrent: targetClip.interpolationMode === 'to',
+            easing: { ...easing },
+          },
+          {
+            id: createId('kf'),
+            offset: 1,
+            value: kf1Val,
+            easing: { ...easing },
+          },
+        ],
+      });
+    });
+  },
+
+  removeAnimationChannel: (clipId, property) => {
+    get().mutateProject(`Remove Channel ${property}`, (draft) => {
+      const clip = draft.clips[clipId];
+      if (!clip || clip.kind !== 'animation') return;
+      clip.channels = clip.channels.filter((c) => c.property !== property);
+    });
+  },
+
+  upsertAnimationKeyframe: (clipId, property, keyframe, txKey) => {
+    const kfId = keyframe.id ?? createId('kf');
+    const clampedOffset = Math.max(0, Math.min(1, keyframe.offset));
+    const defaultEasing = createEasingFromPreset('easeInOut');
+
+    get().mutateProject(
+      'Upsert Keyframe',
+      (draft) => {
+        const clip = draft.clips[clipId];
+        if (!clip || clip.kind !== 'animation') return;
+        let ch = clip.channels.find((c) => c.property === property);
+        if (!ch) {
+          ch = { property, keyframes: [] };
+          clip.channels.push(ch);
+        }
+
+        const existing = ch.keyframes.find(
+          (k) =>
+            (keyframe.id && k.id === keyframe.id) ||
+            Math.abs(k.offset - clampedOffset) <= 0.005,
+        );
+        if (existing) {
+          existing.offset = clampedOffset;
+          existing.value = keyframe.value;
+          if (keyframe.fromCurrent !== undefined) {
+            existing.fromCurrent = keyframe.fromCurrent;
+          }
+          if (keyframe.easing !== undefined) {
+            existing.easing = structuredClone(keyframe.easing);
+          }
+        } else {
+          ch.keyframes.push({
+            id: kfId,
+            offset: clampedOffset,
+            value: keyframe.value,
+            fromCurrent: keyframe.fromCurrent,
+            easing: keyframe.easing
+              ? structuredClone(keyframe.easing)
+              : defaultEasing,
+          });
+        }
+        ch.keyframes.sort((a, b) => a.offset - b.offset);
+      },
+      txKey,
+    );
+
+    return kfId;
+  },
+
+  updateAnimationKeyframe: (clipId, property, keyframeId, patch, txKey) => {
+    get().mutateProject(
+      'Update Keyframe',
+      (draft) => {
+        const clip = draft.clips[clipId];
+        if (!clip || clip.kind !== 'animation') return;
+        const ch = clip.channels.find((c) => c.property === property);
+        if (!ch) return;
+        const kf = ch.keyframes.find((k) => k.id === keyframeId);
+        if (!kf) return;
+        if (patch.offset !== undefined) {
+          kf.offset = Math.max(0, Math.min(1, patch.offset));
+        }
+        if (patch.value !== undefined) {
+          kf.value = patch.value;
+        }
+        if (patch.fromCurrent !== undefined) {
+          kf.fromCurrent = patch.fromCurrent;
+        }
+        if (patch.easing !== undefined) {
+          kf.easing = structuredClone(patch.easing);
+        }
+        ch.keyframes.sort((a, b) => a.offset - b.offset);
+      },
+      txKey,
+    );
+  },
+
+  removeAnimationKeyframe: (clipId, property, keyframeId) => {
+    get().mutateProject('Delete Keyframe', (draft) => {
+      const clip = draft.clips[clipId];
+      if (!clip || clip.kind !== 'animation') return;
+      const ch = clip.channels.find((c) => c.property === property);
+      if (!ch || ch.keyframes.length <= 1) return;
+      ch.keyframes = ch.keyframes.filter((k) => k.id !== keyframeId);
+    });
+  },
+
+  applyEasingToClipOrKeyframe: ({ clipId, property, keyframeId, easing }, txKey) => {
+    get().mutateProject(
+      'Update Bezier Easing',
+      (draft) => {
+        const clip = draft.clips[clipId];
+        if (!clip || clip.kind !== 'animation') return;
+
+        for (const ch of clip.channels) {
+          if (property && ch.property !== property) continue;
+          if (keyframeId) {
+            const kf = ch.keyframes.find((k) => k.id === keyframeId);
+            if (kf) {
+              kf.easing = structuredClone(easing);
+            }
+          } else {
+            for (const kf of ch.keyframes) {
+              kf.easing = structuredClone(easing);
+            }
+          }
+        }
+      },
+      txKey,
+    );
+  },
+
+  addAudioClipFromAsset: (assetId, options = {}) => {
+    const state = get();
+    const asset = state.project.assets[assetId];
+    if (!asset || asset.kind !== 'audio') return null;
+
+    const fallbackTrack =
+      state.project.tracks.find((t) => !t.isGroup && !t.locked) ??
+      state.project.tracks[0];
+    const trackId = options.trackId ?? fallbackTrack?.id ?? 'trk_1';
+    const duration =
+      options.duration ??
+      Math.min(
+        state.project.settings.duration,
+        Math.max(0.2, asset.duration ?? 4),
+      );
+
+    const audioClip = createAudioClip({
+      trackId,
+      assetId,
+      startTime: options.startTime ?? 0,
+      duration,
+    });
+
+    get().mutateProject(`Add Audio Clip ${asset.name}`, (draft) => {
+      if (!draft.tracks.some((t) => t.id === audioClip.trackId)) {
+        audioClip.trackId = draft.tracks[0].id;
+      }
+      draft.clips[audioClip.id] = audioClip;
+    });
+
+    return audioClip.id;
+  },
+
+  updateAudioClip: (clipId, patch, txKey) => {
+    get().mutateProject(
+      'Update Audio Clip',
+      (draft) => {
+        const clip = draft.clips[clipId];
+        if (!clip || clip.kind !== 'audio') return;
+        if (patch.trackId !== undefined && draft.tracks.some((t) => t.id === patch.trackId)) {
+          clip.trackId = patch.trackId;
+        }
+        if (patch.startTime !== undefined) {
+          clip.startTime = Math.max(0, patch.startTime);
+        }
+        if (patch.duration !== undefined) {
+          clip.duration = Math.max(0.05, patch.duration);
+        }
+        if (patch.trimIn !== undefined) {
+          clip.trimIn = Math.max(0, patch.trimIn);
+        }
+        if (patch.gain !== undefined) {
+          clip.gain = Math.max(0, Math.min(4, patch.gain));
+        }
+        if (patch.fadeInDuration !== undefined) {
+          clip.fadeInDuration = Math.max(0, Math.min(clip.duration, patch.fadeInDuration));
+        }
+        if (patch.fadeOutDuration !== undefined) {
+          clip.fadeOutDuration = Math.max(0, Math.min(clip.duration, patch.fadeOutDuration));
+        }
+        if (patch.playOnFastForward !== undefined) {
+          clip.playOnFastForward = patch.playOnFastForward;
+        }
+        if (patch.playOnReverse !== undefined) {
+          clip.playOnReverse = patch.playOnReverse;
+        }
+      },
+      txKey,
+    );
+  },
+
+  addCameraNode: (name) => {
+    const state = get();
+    const count = Object.keys(state.project.cameras).length + 1;
+    const id = createId('cam');
+    get().mutateProject('Add Camera', (draft) => {
+      draft.cameras[id] = {
+        id,
+        name: name ?? `Camera ${count}`,
+        x: draft.settings.width * 0.5,
+        y: draft.settings.height * 0.5,
+        z: 1000,
+        rx: 0,
+        ry: 0,
+        rz: 0,
+        fov: 53.13010235,
+        near: 10,
+        far: 10000,
+      };
+    });
+    return id;
+  },
+
+  addCameraClip: (cameraId, options = {}) => {
+    const state = get();
+    const resolvedCamId =
+      cameraId ?? Object.keys(state.project.cameras)[0] ?? 'cam_main';
+    const fallbackTrack =
+      state.project.tracks.find((t) => !t.isGroup && !t.locked) ??
+      state.project.tracks[0];
+    const trackId = options.trackId ?? fallbackTrack?.id ?? 'trk_1';
+
+    const camClip = createCameraClip({
+      trackId,
+      cameraId: resolvedCamId,
+      startTime: options.startTime ?? 0,
+      duration: options.duration ?? 3,
+    });
+
+    get().mutateProject('Add Camera Clip', (draft) => {
+      if (!draft.cameras[resolvedCamId]) {
+        draft.cameras[resolvedCamId] = {
+          id: resolvedCamId,
+          name: 'Main Camera',
+          x: draft.settings.width * 0.5,
+          y: draft.settings.height * 0.5,
+          z: 1000,
+          rx: 0,
+          ry: 0,
+          rz: 0,
+          fov: 53.13010235,
+          near: 10,
+          far: 10000,
+        };
+      }
+      if (!draft.tracks.some((t) => t.id === camClip.trackId)) {
+        camClip.trackId = draft.tracks[0].id;
+      }
+      draft.clips[camClip.id] = camClip;
+    });
+    return camClip.id;
+  },
+
+  updateCameraClip: (clipId, patch, txKey) => {
+    get().mutateProject(
+      'Update Camera Clip',
+      (draft) => {
+        const clip = draft.clips[clipId];
+        if (!clip || clip.kind !== 'camera') return;
+        if (patch.cameraId !== undefined && draft.cameras[patch.cameraId]) {
+          clip.cameraId = patch.cameraId;
+        }
+        if (patch.trackId !== undefined && draft.tracks.some((t) => t.id === patch.trackId)) {
+          clip.trackId = patch.trackId;
+        }
+        if (patch.startTime !== undefined) {
+          clip.startTime = Math.max(0, patch.startTime);
+        }
+        if (patch.duration !== undefined) {
+          clip.duration = Math.max(0.1, patch.duration);
+        }
+        if (patch.transitionIn !== undefined) {
+          clip.transitionIn = structuredClone(patch.transitionIn);
+        }
+      },
+      txKey,
+    );
+  },
+
+  deleteClips: (clipIds) => {
+    if (clipIds.length === 0) return;
+    get().mutateProject('Delete Clips', (draft) => {
+      for (const id of clipIds) {
+        delete draft.clips[id];
+      }
+    });
+  },
+
   updateClipTiming: (clipId, patch, txKey) => {
     get().mutateProject(
       'Adjust Clip Timing',
@@ -1106,7 +1832,10 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
           clip.startTime = Math.max(0, patch.startTime);
         }
         if (patch.duration !== undefined) {
-          clip.duration = Math.max(0.1, patch.duration);
+          clip.duration = Math.max(0.05, patch.duration);
+        }
+        if (clip.kind === 'audio' && patch.trimIn !== undefined) {
+          clip.trimIn = Math.max(0, patch.trimIn);
         }
         if (patch.trackId !== undefined && draft.tracks.some((t) => t.id === patch.trackId)) {
           clip.trackId = patch.trackId;
@@ -1114,6 +1843,170 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
       },
       txKey,
     );
+  },
+
+  applyTransformAtPlayhead: (
+    objectId,
+    patch,
+    playheadTime,
+    apSnapEnabled = true,
+    txKey,
+  ) => {
+    const state = get();
+    const obj = state.project.objects[objectId];
+    if (!obj || obj.locked) {
+      return { mode: 'direct' };
+    }
+
+    const snappedAp = apSnapEnabled
+      ? findSnappedActionPoint(state.project, playheadTime)
+      : null;
+
+    if (!snappedAp) {
+      get().updateObjectTransform(objectId, patch, txKey);
+      return { mode: 'direct' };
+    }
+
+    // SPEC.md §5.3 AP Snap Editing: Auto-generate or update an absolute `To` AnimationClip
+    // whose arrival target is `snappedAp.time`!
+    const prevAps = state.project.actionPoints
+      .filter((a) => a.time < snappedAp.time - 0.05)
+      .sort((a, b) => b.time - a.time);
+    const prevApTime = prevAps[0]?.time ?? 0;
+    const defaultSpan = Math.max(
+      0.2,
+      Math.min(1.0, snappedAp.time - prevApTime),
+    );
+    const autoStart = Math.max(
+      0,
+      Math.round((snappedAp.time - defaultSpan) * 100) / 100,
+    );
+    const autoDuration = Math.max(
+      0.1,
+      Math.round((snappedAp.time - autoStart) * 100) / 100,
+    );
+
+    // Pre-evaluate start values at autoStart so start keyframes have accurate fallback values
+    const preSnap = evaluateProjectAtTime(state.project, autoStart);
+    const preObj = preSnap.objects[objectId] ?? obj;
+    const defaultEasing = createEasingFromPreset('easeInOut');
+
+    let usedClipId = '';
+
+    get().mutateProject(
+      `AP Snap Animate → ${snappedAp.name}`,
+      (draft) => {
+        let targetClip = Object.values(draft.clips).find(
+          (c): c is AnimationClip =>
+            c.kind === 'animation' &&
+            c.interpolationMode === 'to' &&
+            c.targetObjectIds.length === 1 &&
+            c.targetObjectIds[0] === objectId &&
+            Math.abs(c.startTime + c.duration - snappedAp.time) <= 0.05,
+        );
+
+        if (!targetClip) {
+          const objClip = Object.values(draft.clips).find(
+            (c) => c.kind === 'object' && c.objectId === objectId,
+          );
+          const preferredTrack =
+            (objClip &&
+              draft.tracks.find(
+                (t) => t.id === objClip.trackId && !t.locked && !t.isGroup,
+              )) ||
+            draft.tracks.find((t) => !t.locked && !t.isGroup) ||
+            draft.tracks[0];
+
+          targetClip = createAnimationClip({
+            trackId: preferredTrack?.id ?? 'trk_1',
+            targetObjectIds: [objectId],
+            startTime: autoStart,
+            duration: autoDuration,
+            interpolationMode: 'to',
+            name: `${obj.name} → ${snappedAp.name}`,
+            channels: [],
+          });
+          draft.clips[targetClip.id] = targetClip;
+        }
+
+        usedClipId = targetClip.id;
+
+        for (const [key, rawVal] of Object.entries(patch)) {
+          if (typeof rawVal !== 'number' || !Number.isFinite(rawVal)) continue;
+          let cleanVal = rawVal;
+          if (key === 'width' || key === 'height') {
+            cleanVal = Math.max(2, cleanVal);
+          }
+          const propPath = `transform.${key}`;
+          let ch = targetClip.channels.find((c) => c.property === propPath);
+          const originVal =
+            getObjectPropertyByPath(preObj, propPath) ?? cleanVal;
+
+          if (!ch) {
+            ch = {
+              property: propPath,
+              keyframes: [
+                {
+                  id: createId('kf'),
+                  offset: 0,
+                  value:
+                    typeof originVal === 'number'
+                      ? Math.round(originVal * 100) / 100
+                      : originVal,
+                  fromCurrent: true,
+                  easing: { ...defaultEasing },
+                },
+                {
+                  id: createId('kf'),
+                  offset: 1,
+                  value: cleanVal,
+                  easing: { ...defaultEasing },
+                },
+              ],
+            };
+            targetClip.channels.push(ch);
+          } else {
+            ch.keyframes.sort((a, b) => a.offset - b.offset);
+            if (ch.keyframes.length === 0) {
+              ch.keyframes.push(
+                {
+                  id: createId('kf'),
+                  offset: 0,
+                  value: originVal,
+                  fromCurrent: true,
+                  easing: { ...defaultEasing },
+                },
+                {
+                  id: createId('kf'),
+                  offset: 1,
+                  value: cleanVal,
+                  easing: { ...defaultEasing },
+                },
+              );
+            } else {
+              const lastKf = ch.keyframes[ch.keyframes.length - 1];
+              if (lastKf.offset >= 0.98) {
+                lastKf.value = cleanVal;
+              } else {
+                ch.keyframes.push({
+                  id: createId('kf'),
+                  offset: 1,
+                  value: cleanVal,
+                  easing: { ...defaultEasing },
+                });
+              }
+            }
+          }
+        }
+      },
+      txKey,
+    );
+
+    return {
+      mode: 'ap_keyframe',
+      clipId: usedClipId,
+      apId: snappedAp.id,
+    };
   },
 
   addActionPoint: (time, name) => {

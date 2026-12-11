@@ -402,6 +402,7 @@ export interface AnimationClip {
   startTime: number;
   duration: number;
   interpolationMode: 'to' | 'by';
+  byOperation?: 'add' | 'multiply';
   loopUntilNextAP: boolean;
   byWave?: {
     enabled: boolean;
@@ -886,12 +887,14 @@ export function createTrack(params: {
   id?: string;
   name: string;
   colorLabel?: string;
+  isGroup?: boolean;
+  parentTrackId?: string | null;
 }): TimelineTrack {
   return {
     id: params.id ?? createId('trk'),
     name: params.name,
-    parentTrackId: null,
-    isGroup: false,
+    parentTrackId: params.parentTrackId ?? null,
+    isGroup: params.isGroup ?? false,
     collapsed: false,
     locked: false,
     visible: true,
@@ -899,6 +902,142 @@ export function createTrack(params: {
     solo: false,
     colorLabel: params.colorLabel ?? '#3b82f6',
     spaceOverride: 'inherit',
+  };
+}
+
+export function createAnimationClip(params: {
+  id?: string;
+  name?: string;
+  trackId: string;
+  targetObjectIds: string[];
+  startTime?: number;
+  duration?: number;
+  staggerSeconds?: number;
+  interpolationMode?: 'to' | 'by';
+  byOperation?: 'add' | 'multiply';
+  loopUntilNextAP?: boolean;
+  byWave?: AnimationClip['byWave'];
+  channels?: PropertyChannel[];
+}): AnimationClip {
+  const mode = params.interpolationMode ?? 'to';
+  const defaultEasing: BezierEasingSpec = {
+    preset: 'easeInOut',
+    x1: 0.42,
+    y1: 0,
+    x2: 0.58,
+    y2: 1,
+  };
+  return {
+    id: params.id ?? createId('anm'),
+    kind: 'animation',
+    name: params.name ?? (mode === 'to' ? 'To Animation' : 'By Offset'),
+    trackId: params.trackId,
+    targetObjectIds: [...params.targetObjectIds],
+    staggerSeconds: params.staggerSeconds ?? 0,
+    startTime: Math.max(0, params.startTime ?? 0),
+    duration: Math.max(0.1, params.duration ?? 1.0),
+    interpolationMode: mode,
+    byOperation: params.byOperation ?? 'add',
+    loopUntilNextAP: params.loopUntilNextAP ?? false,
+    byWave: params.byWave ?? {
+      enabled: false,
+      waveform: 'sine',
+      frequencyHz: 1.0,
+    },
+    channels: params.channels ?? [
+      {
+        property: 'transform.x',
+        keyframes:
+          mode === 'to'
+            ? [
+                {
+                  id: createId('kf'),
+                  offset: 0,
+                  value: 960,
+                  fromCurrent: true,
+                  easing: { ...defaultEasing },
+                },
+                {
+                  id: createId('kf'),
+                  offset: 1,
+                  value: 1160,
+                  easing: { ...defaultEasing },
+                },
+              ]
+            : [
+                {
+                  id: createId('kf'),
+                  offset: 0,
+                  value: 0,
+                  easing: { ...defaultEasing },
+                },
+                {
+                  id: createId('kf'),
+                  offset: 1,
+                  value: 120,
+                  easing: { ...defaultEasing },
+                },
+              ],
+      },
+    ],
+  };
+}
+
+export function createAudioClip(params: {
+  id?: string;
+  trackId: string;
+  assetId: string;
+  startTime?: number;
+  duration?: number;
+  trimIn?: number;
+  gain?: number;
+  fadeInDuration?: number;
+  fadeOutDuration?: number;
+}): AudioClip {
+  return {
+    id: params.id ?? createId('aud'),
+    kind: 'audio',
+    trackId: params.trackId,
+    assetId: params.assetId,
+    startTime: Math.max(0, params.startTime ?? 0),
+    duration: Math.max(0.1, params.duration ?? 4),
+    trimIn: Math.max(0, params.trimIn ?? 0),
+    gain: params.gain ?? 1.0,
+    fadeInDuration: Math.max(0, params.fadeInDuration ?? 0),
+    fadeOutDuration: Math.max(0, params.fadeOutDuration ?? 0),
+    playOnFastForward: 'inherit',
+    playOnReverse: 'inherit',
+  };
+}
+
+export function createCameraClip(params: {
+  id?: string;
+  trackId: string;
+  cameraId: string;
+  startTime?: number;
+  duration?: number;
+  transitionType?: CameraClip['transitionIn']['type'];
+  transitionDuration?: number;
+}): CameraClip {
+  return {
+    id: params.id ?? createId('ccl'),
+    kind: 'camera',
+    trackId: params.trackId,
+    cameraId: params.cameraId,
+    startTime: Math.max(0, params.startTime ?? 0),
+    duration: Math.max(0.1, params.duration ?? 3),
+    transitionIn: {
+      type: params.transitionType ?? 'spatial3d',
+      duration: Math.max(0, params.transitionDuration ?? 0.6),
+      direction: 'left',
+      easing: {
+        preset: 'easeInOut',
+        x1: 0.42,
+        y1: 0,
+        x2: 0.58,
+        y2: 1,
+      },
+    },
   };
 }
 

@@ -218,6 +218,7 @@ function registerIpcHandlers(wm: WindowManager): void {
                   'webm',
                   'wav',
                   'mp3',
+                  'ogg',
                   'glb',
                   'gltf',
                 ],

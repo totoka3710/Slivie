@@ -13,6 +13,7 @@ import {
   Sparkles,
   Trash2,
   Unlock,
+  Volume2,
 } from 'lucide-react';
 import { PaneHeader } from '@renderer/components/floating/PaneHeader';
 import { useProjectStore } from '@renderer/store/projectStore';
@@ -33,6 +34,18 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
 
   const activeTab = useUIStore((s) => s.leftPaneTab);
   const selectedObjectIds = useUIStore((s) => s.selectedObjectIds);
+  const selectedClipIds = useUIStore((s) => s.selectedClipIds);
+  const currentTime = useUIStore((s) => s.currentTime);
+
+  const animHighlightedObjIds = new Set<string>();
+  for (const cid of selectedClipIds) {
+    const clip = project.clips[cid];
+    if (clip && clip.kind === 'animation') {
+      for (const tid of clip.targetObjectIds) {
+        animHighlightedObjIds.add(tid);
+      }
+    }
+  }
 
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
@@ -66,6 +79,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
     const list = childrenByParent.get(parentId) ?? [];
     return list.map((obj) => {
       const isSelected = selectedObjectIds.includes(obj.id);
+      const isAnimTargeted = animHighlightedObjIds.has(obj.id);
       const isDropTarget = dropTargetId === obj.id;
       const children = childrenByParent.get(obj.id) ?? [];
 
@@ -75,7 +89,15 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
             className={`slv-tree-item ${isSelected ? 'selected' : ''} ${
               isDropTarget ? 'drop-target' : ''
             }`}
-            style={{ paddingLeft: 6 + depth * 16 }}
+            style={{
+              paddingLeft: 6 + depth * 16,
+              ...(isAnimTargeted && !isSelected
+                ? {
+                    borderColor: '#c084fc',
+                    background: 'rgba(168, 85, 247, 0.14)',
+                  }
+                : {}),
+            }}
             draggable
             onDragStart={() => setDraggedId(obj.id)}
             onDragEnd={() => {
@@ -122,6 +144,19 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
             >
               {obj.name}
             </span>
+            {isAnimTargeted && (
+              <span
+                className="slv-badge"
+                style={{
+                  background: 'rgba(168, 85, 247, 0.28)',
+                  color: '#e9d5ff',
+                }}
+                title="Targeted by Selected Animation Clip"
+                data-testid={`outliner-anim-target-${obj.id}`}
+              >
+                Target
+              </span>
+            )}
             {obj.material.glass.enabled && (
               <span className="slv-badge slv-badge-glass" title="Liquid Glass Enabled">
                 Glass
@@ -363,6 +398,9 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                         {asset.width && asset.height
                           ? `${asset.width}×${asset.height} · `
                           : ''}
+                        {asset.duration
+                          ? `${asset.duration.toFixed(2)}s · `
+                          : ''}
                         {asset.relativePath || asset.absolutePath}
                       </div>
                       <div className="slv-row">
@@ -381,6 +419,26 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                             data-testid={`btn-place-asset-${asset.id}`}
                           >
                             Place on Canvas
+                          </button>
+                        )}
+                        {asset.kind === 'audio' && (
+                          <button
+                            className="slv-btn"
+                            style={{ flex: 1, height: 24 }}
+                            onClick={() => {
+                              const cid = useProjectStore
+                                .getState()
+                                .addAudioClipFromAsset(asset.id, {
+                                  startTime: currentTime,
+                                });
+                              if (cid) {
+                                useUIStore.getState().selectClips([cid], true);
+                              }
+                            }}
+                            data-testid={`btn-place-audio-${asset.id}`}
+                          >
+                            <Volume2 size={12} />
+                            <span>Add to Timeline</span>
                           </button>
                         )}
                         {!isOnline && (

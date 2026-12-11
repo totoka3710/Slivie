@@ -1,10 +1,19 @@
 import { HistoryEntry, useProjectStore } from './projectStore';
-import { PreviewQuality, ThemeMode, useUIStore } from './uiStore';
+import {
+  InspectorFocus,
+  PreviewQuality,
+  ThemeMode,
+  useUIStore,
+} from './uiStore';
 import {
   AssetAvailabilityInfo,
   ProjectSourceFormat,
 } from '@shared/ipc/channels';
 import { MaterialPreset, SlivieProject } from '@shared/schema/project';
+import {
+  DynamicReleaseSnapshot,
+  PlaybackRuntimeStatus,
+} from '@renderer/engine/evaluator/TimelineEvaluator';
 
 type SyncMessage =
   | {
@@ -30,9 +39,16 @@ type SyncMessage =
       selectedObjectIds: string[];
       selectedClipIds: string[];
       selectedActionPointId: string | null;
+      inspectorFocus: InspectorFocus;
+      expandedClipId: string | null;
+      apSnapAutoKeyframe: boolean;
       currentTime: number;
       isPlaying: boolean;
       playbackMode: 'continuous' | 'rehearsal';
+      playbackStatus: PlaybackRuntimeStatus;
+      waitingApId: string | null;
+      apWaitElapsed: number;
+      releaseTransition: DynamicReleaseSnapshot | null;
       previewQuality: PreviewQuality;
       effectBypass: boolean;
     }
@@ -105,9 +121,16 @@ export function initMultiWindowSync(isMainWindow: boolean): () => void {
       selectedObjectIds: uState.selectedObjectIds,
       selectedClipIds: uState.selectedClipIds,
       selectedActionPointId: uState.selectedActionPointId,
+      inspectorFocus: uState.inspectorFocus,
+      expandedClipId: uState.expandedClipId,
+      apSnapAutoKeyframe: uState.apSnapAutoKeyframe,
       currentTime: uState.currentTime,
       isPlaying: uState.isPlaying,
       playbackMode: uState.playbackMode,
+      playbackStatus: uState.playbackStatus,
+      waitingApId: uState.waitingApId,
+      apWaitElapsed: uState.apWaitElapsed,
+      releaseTransition: uState.releaseTransition,
       previewQuality: uState.previewQuality,
       effectBypass: uState.effectBypass,
     };
@@ -186,9 +209,16 @@ export function initMultiWindowSync(isMainWindow: boolean): () => void {
       state.selectedObjectIds !== prev.selectedObjectIds ||
       state.selectedClipIds !== prev.selectedClipIds ||
       state.selectedActionPointId !== prev.selectedActionPointId ||
+      state.inspectorFocus !== prev.inspectorFocus ||
+      state.expandedClipId !== prev.expandedClipId ||
+      state.apSnapAutoKeyframe !== prev.apSnapAutoKeyframe ||
       state.currentTime !== prev.currentTime ||
       state.isPlaying !== prev.isPlaying ||
       state.playbackMode !== prev.playbackMode ||
+      state.playbackStatus !== prev.playbackStatus ||
+      state.waitingApId !== prev.waitingApId ||
+      state.apWaitElapsed !== prev.apWaitElapsed ||
+      state.releaseTransition !== prev.releaseTransition ||
       state.previewQuality !== prev.previewQuality ||
       state.effectBypass !== prev.effectBypass
     ) {

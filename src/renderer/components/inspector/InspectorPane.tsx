@@ -1,11 +1,31 @@
-import React from 'react';
-import { Sparkles } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  Diamond,
+  Layers,
+  Plus,
+  Repeat,
+  Sliders,
+  Sparkles,
+  Trash2,
+  Video,
+  Volume2,
+} from 'lucide-react';
 import { ScrubNumberInput } from '@renderer/components/common/ScrubNumberInput';
 import { PaneHeader } from '@renderer/components/floating/PaneHeader';
+import { BezierGraphEditor } from '@renderer/components/timeline/BezierGraphEditor';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { useUIStore } from '@renderer/store/uiStore';
 import { BUILTIN_MATERIAL_PRESETS } from '@shared/schema/presets';
-import { FillSpec, ShapePrimitive } from '@shared/schema/project';
+import {
+  AnimationClip,
+  CameraClip,
+  FillSpec,
+  ShapePrimitive,
+} from '@shared/schema/project';
+import {
+  ANIMATABLE_PROPERTIES,
+  evaluateProjectAtState,
+} from '@renderer/engine/evaluator/TimelineEvaluator';
 
 export interface InspectorPaneProps {
   isFloatingWindow?: boolean;
@@ -19,16 +39,59 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
   const userPresets = useProjectStore((s) => s.userPresets);
 
   const selectedObjectIds = useUIStore((s) => s.selectedObjectIds);
+  const selectedClipIds = useUIStore((s) => s.selectedClipIds);
   const selectedActionPointId = useUIStore((s) => s.selectedActionPointId);
+  const inspectorFocus = useUIStore((s) => s.inspectorFocus);
+  const currentTime = useUIStore((s) => s.currentTime);
+  const playbackMode = useUIStore((s) => s.playbackMode);
+  const playbackStatus = useUIStore((s) => s.playbackStatus);
+  const waitingApId = useUIStore((s) => s.waitingApId);
+  const apWaitElapsed = useUIStore((s) => s.apWaitElapsed);
+  const releaseTransition = useUIStore((s) => s.releaseTransition);
+  const apSnapAutoKeyframe = useUIStore((s) => s.apSnapAutoKeyframe);
+
+  const [newChannelProp, setNewChannelProp] = useState<string>('transform.y');
+
+  const evaluatedScene = useMemo(
+    () =>
+      evaluateProjectAtState(project, {
+        currentTime,
+        playbackMode,
+        status: playbackStatus,
+        waitingApId,
+        apWaitElapsed,
+        releaseTransition,
+      }),
+    [
+      project,
+      currentTime,
+      playbackMode,
+      playbackStatus,
+      waitingApId,
+      apWaitElapsed,
+      releaseTransition,
+    ],
+  );
 
   const selectedObj =
     selectedObjectIds.length > 0
       ? project.objects[selectedObjectIds[0]]
       : undefined;
+  const evaluatedObj = selectedObj
+    ? (evaluatedScene.objects[selectedObj.id] ?? selectedObj)
+    : undefined;
+
+  const selectedClip =
+    selectedClipIds.length > 0 ? project.clips[selectedClipIds[0]] : undefined;
 
   const selectedAp = selectedActionPointId
     ? project.actionPoints.find((a) => a.id === selectedActionPointId)
     : undefined;
+
+  const nonGroupTracks = useMemo(
+    () => project.tracks.filter((t) => !t.isGroup),
+    [project.tracks],
+  );
 
   const allPresets = [
     ...BUILTIN_MATERIAL_PRESETS,
@@ -70,6 +133,27 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
       .updateObjectMaterial(objectId, { fill: nextFill });
   };
 
+  // Determine which panel should be displayed
+  const showActionPointPanel =
+    Boolean(selectedAp) &&
+    (inspectorFocus === 'actionPoint' || (!selectedObj && !selectedClip));
+
+  const showClipPanel =
+    !showActionPointPanel &&
+    Boolean(selectedClip) &&
+    (inspectorFocus === 'clip' || !selectedObj);
+
+  const showObjectPanel =
+    !showActionPointPanel && !showClipPanel && Boolean(selectedObj);
+
+  const linkedAnimationsForSelectedObj = useMemo(() => {
+    if (!selectedObj) return [];
+    return Object.values(project.clips).filter(
+      (c): c is AnimationClip =>
+        c.kind === 'animation' && c.targetObjectIds.includes(selectedObj.id),
+    );
+  }, [project.clips, selectedObj]);
+
   return (
     <aside
       className="slv-pane"
@@ -87,67 +171,1383 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
         }
       />
 
+      {/* Context Switcher Tabs when both an Object and a Clip are selected */}
+      {selectedObj && selectedClip && (
+        <div className="slv-tabs">
+          <button
+            className={`slv-tab ${showObjectPanel ? 'active' : ''}`}
+            onClick={() => useUIStore.getState().setInspectorFocus('object')}
+            data-testid="tab-inspector-object"
+          >
+            Object: {selectedObj.name}
+          </button>
+          <button
+            className={`slv-tab ${showClipPanel ? 'active' : ''}`}
+            onClick={() => useUIStore.getState().setInspectorFocus('clip')}
+            data-testid="tab-inspector-clip"
+          >
+            Clip ({selectedClip.kind.toUpperCase()})
+          </button>
+        </div>
+      )}
+
       <div className="slv-pane-body">
-        {/* Action Point Inspector */}
-        {!selectedObj && selectedAp && (
-          <div className="slv-section" data-testid="inspector-action-point">
-            <div className="slv-section-header">
-              <span>Action Point</span>
-              <span className="slv-badge slv-badge-glass">AP</span>
-            </div>
-            <div className="slv-section-content">
-              <div>
-                <div style={{ marginBottom: 3, color: 'var(--text-secondary)' }}>
-                  Label
+        {/* ================================================================ */}
+        {/* 1. Action Point & Method ② Timeline Waiting Loop Inspector       */}
+        {/* ================================================================ */}
+        {showActionPointPanel && selectedAp && (
+          <>
+            <div className="slv-section" data-testid="inspector-action-point">
+              <div className="slv-section-header">
+                <span>Action Point</span>
+                <span className="slv-badge slv-badge-glass">AP</span>
+              </div>
+              <div className="slv-section-content">
+                <div>
+                  <div
+                    style={{ marginBottom: 3, color: 'var(--text-secondary)' }}
+                  >
+                    Label
+                  </div>
+                  <input
+                    className="slv-input"
+                    value={selectedAp.name}
+                    onChange={(e) =>
+                      useProjectStore
+                        .getState()
+                        .updateActionPoint(selectedAp.id, {
+                          name: e.target.value,
+                        })
+                    }
+                    data-testid="input-ap-name"
+                  />
                 </div>
-                <input
-                  className="slv-input"
-                  value={selectedAp.name}
-                  onChange={(e) =>
+                <ScrubNumberInput
+                  label="Time"
+                  value={selectedAp.time}
+                  min={0}
+                  max={project.settings.duration}
+                  step={0.05}
+                  decimals={2}
+                  unit="s"
+                  onChange={(t, tx) =>
                     useProjectStore
                       .getState()
-                      .updateActionPoint(selectedAp.id, { name: e.target.value })
+                      .updateActionPoint(selectedAp.id, { time: t }, tx)
                   }
+                  testId="scrub-ap-time"
                 />
+
+                <div className="slv-row">
+                  <button
+                    className="slv-btn"
+                    style={{ flex: 1 }}
+                    onClick={() => {
+                      useUIStore.getState().setIsPlaying(false);
+                      useUIStore.getState().setCurrentTime(selectedAp.time);
+                    }}
+                    data-testid="btn-ap-jump-playhead"
+                  >
+                    <Diamond size={11} />
+                    <span>Snap Playhead Here</span>
+                  </button>
+                  <button
+                    className="slv-btn slv-btn-danger"
+                    onClick={() => {
+                      useProjectStore
+                        .getState()
+                        .removeActionPoint(selectedAp.id);
+                      useUIStore.getState().selectActionPoint(null);
+                    }}
+                    data-testid="btn-delete-ap"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
               </div>
-              <ScrubNumberInput
-                label="Time"
-                value={selectedAp.time}
-                min={0}
-                max={project.settings.duration}
-                step={0.05}
-                decimals={2}
-                unit="s"
-                onChange={(t, tx) =>
-                  useProjectStore
-                    .getState()
-                    .updateActionPoint(selectedAp.id, { time: t }, tx)
-                }
-              />
-              <ScrubNumberInput
-                label="Export Hold"
-                value={selectedAp.exportHoldSeconds}
-                min={0}
-                max={60}
-                step={0.1}
-                decimals={1}
-                unit="s"
-                onChange={(v, tx) =>
-                  useProjectStore
-                    .getState()
-                    .updateActionPoint(
-                      selectedAp.id,
-                      { exportHoldSeconds: v },
-                      tx,
-                    )
-                }
-              />
             </div>
-          </div>
+
+            {/* Method ②: Timeline Waiting Loop Region (SPEC.md §5.5 方式②) */}
+            <div className="slv-section" data-testid="section-ap-loop-region">
+              <div className="slv-section-header">
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={Boolean(selectedAp.loopRegion?.enabled)}
+                    onChange={(e) => {
+                      const enabled = e.target.checked;
+                      const defaultStart = Math.max(0, selectedAp.time - 1.5);
+                      const defaultEnd = Math.max(
+                        defaultStart + 0.5,
+                        selectedAp.time,
+                      );
+                      useProjectStore
+                        .getState()
+                        .updateActionPoint(selectedAp.id, {
+                          loopRegion: {
+                            enabled,
+                            startTime:
+                              selectedAp.loopRegion?.startTime ?? defaultStart,
+                            endTime:
+                              selectedAp.loopRegion?.endTime ?? defaultEnd,
+                            releaseMode:
+                              selectedAp.loopRegion?.releaseMode ??
+                              'immediateDynamic',
+                          },
+                        });
+                    }}
+                    data-testid="checkbox-ap-loop-enabled"
+                  />
+                  <span>Timeline Loop Region (方式②)</span>
+                </label>
+              </div>
+
+              {selectedAp.loopRegion?.enabled && (
+                <div className="slv-section-content">
+                  <div className="slv-grid-2">
+                    <ScrubNumberInput
+                      label="Loop In"
+                      value={selectedAp.loopRegion.startTime}
+                      min={0}
+                      max={Math.max(0, selectedAp.loopRegion.endTime - 0.1)}
+                      step={0.05}
+                      decimals={2}
+                      unit="s"
+                      onChange={(startTime, tx) => {
+                        if (!selectedAp.loopRegion) return;
+                        useProjectStore
+                          .getState()
+                          .updateActionPoint(
+                            selectedAp.id,
+                            {
+                              loopRegion: {
+                                ...selectedAp.loopRegion,
+                                startTime,
+                              },
+                            },
+                            tx,
+                          );
+                      }}
+                      testId="scrub-ap-loop-start"
+                    />
+                    <ScrubNumberInput
+                      label="Loop Out"
+                      value={selectedAp.loopRegion.endTime}
+                      min={selectedAp.loopRegion.startTime + 0.1}
+                      max={project.settings.duration}
+                      step={0.05}
+                      decimals={2}
+                      unit="s"
+                      onChange={(endTime, tx) => {
+                        if (!selectedAp.loopRegion) return;
+                        useProjectStore
+                          .getState()
+                          .updateActionPoint(
+                            selectedAp.id,
+                            {
+                              loopRegion: {
+                                ...selectedAp.loopRegion,
+                                endTime,
+                              },
+                            },
+                            tx,
+                          );
+                      }}
+                      testId="scrub-ap-loop-end"
+                    />
+                  </div>
+
+                  <div>
+                    <div
+                      style={{
+                        marginBottom: 3,
+                        fontSize: 11,
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      Release Behavior on Action
+                    </div>
+                    <select
+                      className="slv-select"
+                      style={{ width: '100%' }}
+                      value={selectedAp.loopRegion.releaseMode}
+                      onChange={(e) => {
+                        if (!selectedAp.loopRegion) return;
+                        useProjectStore
+                          .getState()
+                          .updateActionPoint(selectedAp.id, {
+                            loopRegion: {
+                              ...selectedAp.loopRegion,
+                              releaseMode: e.target.value as
+                                | 'completeCycle'
+                                | 'immediateDynamic',
+                            },
+                          });
+                      }}
+                      data-testid="select-ap-release-mode"
+                    >
+                      <option value="immediateDynamic">
+                        Immediate Dynamic Zero-Warp (即時動的補間遷移)
+                      </option>
+                      <option value="completeCycle">
+                        Complete Loop Cycle First (サイクル完了後遷移)
+                      </option>
+                    </select>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Video Export Hold & Audio Speed Policy */}
+            <div className="slv-section">
+              <div className="slv-section-header">
+                <span>Export & Audio Policy</span>
+              </div>
+              <div className="slv-section-content">
+                <div className="slv-grid-2">
+                  <ScrubNumberInput
+                    label="Hold"
+                    value={selectedAp.exportHoldSeconds}
+                    min={0}
+                    max={60}
+                    step={0.1}
+                    decimals={1}
+                    unit="s"
+                    onChange={(v, tx) =>
+                      useProjectStore
+                        .getState()
+                        .updateActionPoint(
+                          selectedAp.id,
+                          { exportHoldSeconds: v },
+                          tx,
+                        )
+                    }
+                    testId="scrub-ap-export-hold"
+                  />
+                  <ScrubNumberInput
+                    label="Cycles"
+                    value={selectedAp.exportLoopCycles}
+                    min={1}
+                    max={20}
+                    step={1}
+                    decimals={0}
+                    onChange={(v, tx) =>
+                      useProjectStore
+                        .getState()
+                        .updateActionPoint(
+                          selectedAp.id,
+                          { exportLoopCycles: Math.max(1, Math.round(v)) },
+                          tx,
+                        )
+                    }
+                    testId="scrub-ap-export-cycles"
+                  />
+                </div>
+                <label className="slv-row" style={{ cursor: 'pointer' }}>
+                  <span>Fast-Forward Audio</span>
+                  <input
+                    type="checkbox"
+                    checked={selectedAp.audioPolicy?.fastForwardAudio ?? true}
+                    onChange={(e) =>
+                      useProjectStore
+                        .getState()
+                        .updateActionPoint(selectedAp.id, {
+                          audioPolicy: {
+                            ...selectedAp.audioPolicy,
+                            fastForwardAudio: e.target.checked,
+                          },
+                        })
+                    }
+                    data-testid="checkbox-ap-ff-audio"
+                  />
+                </label>
+                <label className="slv-row" style={{ cursor: 'pointer' }}>
+                  <span>Reverse Audio</span>
+                  <input
+                    type="checkbox"
+                    checked={selectedAp.audioPolicy?.reverseAudio ?? false}
+                    onChange={(e) =>
+                      useProjectStore
+                        .getState()
+                        .updateActionPoint(selectedAp.id, {
+                          audioPolicy: {
+                            ...selectedAp.audioPolicy,
+                            reverseAudio: e.target.checked,
+                          },
+                        })
+                    }
+                    data-testid="checkbox-ap-rev-audio"
+                  />
+                </label>
+              </div>
+            </div>
+          </>
         )}
 
-        {/* Canvas Default Inspector when no object selected */}
-        {!selectedObj && !selectedAp && (
+        {/* ================================================================ */}
+        {/* 2. Selected Timeline Clip Inspector (Animation / Audio / Camera) */}
+        {/* ================================================================ */}
+        {showClipPanel && selectedClip && (
+          <>
+            {/* 2A. Animation Clip Inspector */}
+            {selectedClip.kind === 'animation' && (
+              <>
+                <div
+                  className="slv-section"
+                  data-testid="inspector-animation-clip"
+                >
+                  <div className="slv-section-header">
+                    <span>Animation Clip</span>
+                    <span className="slv-badge slv-badge-glass">
+                      {selectedClip.interpolationMode.toUpperCase()}
+                    </span>
+                  </div>
+                  <div className="slv-section-content">
+                    <input
+                      className="slv-input"
+                      value={selectedClip.name}
+                      onChange={(e) =>
+                        useProjectStore
+                          .getState()
+                          .updateAnimationClip(selectedClip.id, {
+                            name: e.target.value,
+                          })
+                      }
+                      data-testid="input-anim-clip-name"
+                    />
+
+                    <div className="slv-row">
+                      <span>Track</span>
+                      <select
+                        className="slv-select"
+                        style={{ maxWidth: 165 }}
+                        value={selectedClip.trackId}
+                        onChange={(e) =>
+                          useProjectStore
+                            .getState()
+                            .updateAnimationClip(selectedClip.id, {
+                              trackId: e.target.value,
+                            })
+                        }
+                        data-testid="select-anim-clip-track"
+                      >
+                        {nonGroupTracks.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="slv-grid-2">
+                      <ScrubNumberInput
+                        label="Start"
+                        value={selectedClip.startTime}
+                        min={0}
+                        max={project.settings.duration}
+                        step={0.05}
+                        decimals={2}
+                        unit="s"
+                        onChange={(startTime, tx) =>
+                          useProjectStore
+                            .getState()
+                            .updateAnimationClip(
+                              selectedClip.id,
+                              { startTime },
+                              tx,
+                            )
+                        }
+                        testId="scrub-anim-start"
+                      />
+                      <ScrubNumberInput
+                        label="Dur"
+                        value={selectedClip.duration}
+                        min={0.05}
+                        max={project.settings.duration}
+                        step={0.05}
+                        decimals={2}
+                        unit="s"
+                        onChange={(duration, tx) =>
+                          useProjectStore
+                            .getState()
+                            .updateAnimationClip(
+                              selectedClip.id,
+                              { duration },
+                              tx,
+                            )
+                        }
+                        testId="scrub-anim-duration"
+                      />
+                    </div>
+
+                    <div className="slv-row">
+                      <span>Mode (SPEC §5.4)</span>
+                      <select
+                        className="slv-select"
+                        value={selectedClip.interpolationMode}
+                        onChange={(e) =>
+                          useProjectStore
+                            .getState()
+                            .updateAnimationClip(selectedClip.id, {
+                              interpolationMode: e.target.value as 'to' | 'by',
+                            })
+                        }
+                        data-testid="select-anim-mode"
+                      >
+                        <option value="to">Absolute Target (To)</option>
+                        <option value="by">Relative Offset / Wave (By)</option>
+                      </select>
+                    </div>
+
+                    {selectedClip.interpolationMode === 'by' && (
+                      <>
+                        <div className="slv-row">
+                          <span>By Operation</span>
+                          <select
+                            className="slv-select"
+                            value={selectedClip.byOperation ?? 'add'}
+                            onChange={(e) =>
+                              useProjectStore
+                                .getState()
+                                .updateAnimationClip(selectedClip.id, {
+                                  byOperation: e.target.value as
+                                    | 'add'
+                                    | 'multiply',
+                                })
+                            }
+                            data-testid="select-anim-by-op"
+                          >
+                            <option value="add">Additive (+ Offset)</option>
+                            <option value="multiply">
+                              Multiplicative (× Scale)
+                            </option>
+                          </select>
+                        </div>
+
+                        <label className="slv-row" style={{ cursor: 'pointer' }}>
+                          <span>Periodic Wave Loop</span>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(selectedClip.byWave?.enabled)}
+                            onChange={(e) =>
+                              useProjectStore
+                                .getState()
+                                .updateAnimationClip(selectedClip.id, {
+                                  byWave: {
+                                    enabled: e.target.checked,
+                                    waveform:
+                                      selectedClip.byWave?.waveform ?? 'sine',
+                                    frequencyHz:
+                                      selectedClip.byWave?.frequencyHz ?? 1.0,
+                                  },
+                                })
+                            }
+                            data-testid="checkbox-anim-wave-enabled"
+                          />
+                        </label>
+
+                        {selectedClip.byWave?.enabled && (
+                          <div className="slv-grid-2">
+                            <select
+                              className="slv-select"
+                              value={selectedClip.byWave.waveform}
+                              onChange={(e) =>
+                                useProjectStore
+                                  .getState()
+                                  .updateAnimationClip(selectedClip.id, {
+                                    byWave: {
+                                      enabled: true,
+                                      waveform: e.target.value as
+                                        | 'sine'
+                                        | 'cosine'
+                                        | 'triangle'
+                                        | 'sawtooth',
+                                      frequencyHz:
+                                        selectedClip.byWave?.frequencyHz ?? 1.0,
+                                    },
+                                  })
+                              }
+                              data-testid="select-anim-waveform"
+                            >
+                              <option value="sine">Sine Wave</option>
+                              <option value="cosine">Cosine Wave</option>
+                              <option value="triangle">Triangle Wave</option>
+                              <option value="sawtooth">Sawtooth Wave</option>
+                            </select>
+                            <ScrubNumberInput
+                              label="Freq"
+                              value={selectedClip.byWave.frequencyHz}
+                              min={0.05}
+                              max={20}
+                              step={0.1}
+                              decimals={2}
+                              unit="Hz"
+                              onChange={(frequencyHz, tx) =>
+                                useProjectStore
+                                  .getState()
+                                  .updateAnimationClip(
+                                    selectedClip.id,
+                                    {
+                                      byWave: {
+                                        enabled: true,
+                                        waveform:
+                                          selectedClip.byWave?.waveform ??
+                                          'sine',
+                                        frequencyHz,
+                                      },
+                                    },
+                                    tx,
+                                  )
+                              }
+                              testId="scrub-anim-wave-freq"
+                            />
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    {/* Method ① Individual Clip AP Waiting Loop (SPEC.md §5.5 方式①) */}
+                    <label className="slv-row" style={{ cursor: 'pointer' }}>
+                      <span>Repeat Until Next AP (方式①)</span>
+                      <input
+                        type="checkbox"
+                        checked={selectedClip.loopUntilNextAP}
+                        onChange={(e) =>
+                          useProjectStore
+                            .getState()
+                            .updateAnimationClip(selectedClip.id, {
+                              loopUntilNextAP: e.target.checked,
+                            })
+                        }
+                        data-testid="checkbox-anim-loop-ap"
+                      />
+                    </label>
+
+                    <div className="slv-row">
+                      <button
+                        className="slv-btn"
+                        style={{ flex: 1 }}
+                        onClick={() =>
+                          useUIStore
+                            .getState()
+                            .setExpandedClipId(selectedClip.id)
+                        }
+                        data-testid="btn-inspector-expand-drawer"
+                      >
+                        <Sliders size={12} />
+                        <span>Open Timeline Graph Drawer</span>
+                      </button>
+                      <button
+                        className="slv-btn slv-btn-danger"
+                        onClick={() => {
+                          useProjectStore
+                            .getState()
+                            .deleteClips([selectedClip.id]);
+                          useUIStore.getState().selectClips([], false);
+                        }}
+                        data-testid="btn-delete-clip"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Many-to-Many Targets & Stagger Delay (SPEC.md §5.2) */}
+                <div className="slv-section" data-testid="section-anim-targets">
+                  <div className="slv-section-header">
+                    <span>
+                      Targets ({selectedClip.targetObjectIds.length}) & Stagger
+                    </span>
+                  </div>
+                  <div className="slv-section-content">
+                    <ScrubNumberInput
+                      label="Stagger Delay"
+                      value={selectedClip.staggerSeconds}
+                      min={0}
+                      max={10}
+                      step={0.05}
+                      decimals={2}
+                      unit="s"
+                      onChange={(staggerSeconds, tx) =>
+                        useProjectStore
+                          .getState()
+                          .updateAnimationClip(
+                            selectedClip.id,
+                            { staggerSeconds },
+                            tx,
+                          )
+                      }
+                      testId="scrub-anim-stagger"
+                    />
+
+                    {selectedObjectIds.length > 0 && (
+                      <button
+                        className="slv-btn"
+                        onClick={() =>
+                          useProjectStore
+                            .getState()
+                            .setAnimationClipTargets(
+                              selectedClip.id,
+                              selectedObjectIds,
+                            )
+                        }
+                        data-testid="btn-anim-bind-selected"
+                      >
+                        Bind Selected Canvas Objects ({selectedObjectIds.length})
+                      </button>
+                    )}
+
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 4,
+                        maxHeight: 150,
+                        overflowY: 'auto',
+                      }}
+                    >
+                      {Object.values(project.objects).map((obj) => {
+                        const orderIdx = selectedClip.targetObjectIds.indexOf(
+                          obj.id,
+                        );
+                        const isBound = orderIdx !== -1;
+                        return (
+                          <label
+                            key={obj.id}
+                            className="slv-row"
+                            style={{
+                              padding: '3px 6px',
+                              borderRadius: 4,
+                              background: isBound
+                                ? 'var(--accent-soft)'
+                                : 'transparent',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <span
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 6,
+                                overflow: 'hidden',
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isBound}
+                                onChange={(e) => {
+                                  const next = e.target.checked
+                                    ? [...selectedClip.targetObjectIds, obj.id]
+                                    : selectedClip.targetObjectIds.filter(
+                                        (id) => id !== obj.id,
+                                      );
+                                  useProjectStore
+                                    .getState()
+                                    .setAnimationClipTargets(
+                                      selectedClip.id,
+                                      next,
+                                    );
+                                }}
+                                data-testid={`checkbox-anim-target-${obj.id}`}
+                              />
+                              <span
+                                style={{
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {obj.name}
+                              </span>
+                            </span>
+                            {isBound && (
+                              <span className="slv-badge slv-badge-glass">
+                                #{orderIdx + 1} (+
+                                {(
+                                  orderIdx * selectedClip.staggerSeconds
+                                ).toFixed(2)}
+                                s)
+                              </span>
+                            )}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Channels & Bezier Easing Quick Inspector */}
+                <div className="slv-section">
+                  <div className="slv-section-header">
+                    <span>Property Channels & Easing</span>
+                  </div>
+                  <div className="slv-section-content">
+                    <div className="slv-row">
+                      <select
+                        className="slv-select"
+                        style={{ flex: 1 }}
+                        value={newChannelProp}
+                        onChange={(e) => setNewChannelProp(e.target.value)}
+                        data-testid="select-inspector-add-channel"
+                      >
+                        {ANIMATABLE_PROPERTIES.map((p) => (
+                          <option key={p.path} value={p.path}>
+                            {p.group}: {p.label}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        className="slv-btn"
+                        onClick={() =>
+                          useProjectStore
+                            .getState()
+                            .addAnimationChannel(
+                              selectedClip.id,
+                              newChannelProp,
+                              currentTime,
+                            )
+                        }
+                        data-testid="btn-inspector-add-channel"
+                      >
+                        <Plus size={12} />
+                        <span>Add</span>
+                      </button>
+                    </div>
+
+                    {selectedClip.channels.map((ch) => {
+                      const meta = ANIMATABLE_PROPERTIES.find(
+                        (p) => p.path === ch.property,
+                      );
+                      const lastKf = ch.keyframes[ch.keyframes.length - 1];
+                      return (
+                        <div
+                          key={ch.property}
+                          style={{
+                            border: '1px solid var(--border-subtle)',
+                            borderRadius: 5,
+                            padding: 6,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 5,
+                          }}
+                        >
+                          <div className="slv-row">
+                            <strong>{meta?.label ?? ch.property}</strong>
+                            <button
+                              className="slv-btn slv-btn-icon"
+                              style={{ height: 20, minWidth: 20 }}
+                              disabled={selectedClip.channels.length <= 1}
+                              onClick={() =>
+                                useProjectStore
+                                  .getState()
+                                  .removeAnimationChannel(
+                                    selectedClip.id,
+                                    ch.property,
+                                  )
+                              }
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                          {ch.keyframes.map((kf, kIdx) => (
+                            <div key={kf.id} className="slv-row">
+                              <span
+                                style={{
+                                  fontSize: 10.5,
+                                  color: 'var(--text-secondary)',
+                                  minWidth: 52,
+                                }}
+                              >
+                                ◆ {Math.round(kf.offset * 100)}%
+                                {kIdx === 0 && kf.fromCurrent ? ' (Cur)' : ''}
+                              </span>
+                              {typeof kf.value === 'string' &&
+                              kf.value.startsWith('#') ? (
+                                <input
+                                  type="color"
+                                  value={kf.value}
+                                  onChange={(e) =>
+                                    useProjectStore
+                                      .getState()
+                                      .updateAnimationKeyframe(
+                                        selectedClip.id,
+                                        ch.property,
+                                        kf.id,
+                                        { value: e.target.value },
+                                        `kf_${kf.id}`,
+                                      )
+                                  }
+                                />
+                              ) : (
+                                <div style={{ flex: 1 }}>
+                                  <ScrubNumberInput
+                                    label="Val"
+                                    value={Number(kf.value) || 0}
+                                    step={meta?.step ?? 1}
+                                    decimals={2}
+                                    onChange={(val, tx) =>
+                                      useProjectStore
+                                        .getState()
+                                        .updateAnimationKeyframe(
+                                          selectedClip.id,
+                                          ch.property,
+                                          kf.id,
+                                          { value: val },
+                                          tx,
+                                        )
+                                    }
+                                    testId={`scrub-channel-kf-${ch.property}-${kIdx}`}
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                          {lastKf && ch === selectedClip.channels[0] && (
+                            <div style={{ marginTop: 4, overflowX: 'auto' }}>
+                              <BezierGraphEditor
+                                easing={lastKf.easing}
+                                onChange={(nextEasing, tx) =>
+                                  useProjectStore
+                                    .getState()
+                                    .applyEasingToClipOrKeyframe(
+                                      {
+                                        clipId: selectedClip.id,
+                                        easing: nextEasing,
+                                      },
+                                      tx,
+                                    )
+                                }
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* 2B. Audio Clip Inspector (SPEC.md §5.1 & §7.2) */}
+            {selectedClip.kind === 'audio' && (
+              <div className="slv-section" data-testid="inspector-audio-clip">
+                <div className="slv-section-header">
+                  <span>Audio Clip</span>
+                  <span
+                    className={`slv-badge ${
+                      assetStatuses[selectedClip.assetId]?.online
+                        ? 'slv-badge-online'
+                        : 'slv-badge-offline'
+                    }`}
+                  >
+                    {assetStatuses[selectedClip.assetId]?.online
+                      ? 'ONLINE'
+                      : 'MEDIA OFFLINE'}
+                  </span>
+                </div>
+                <div className="slv-section-content">
+                  <div className="slv-row">
+                    <strong>
+                      <Volume2
+                        size={12}
+                        style={{ verticalAlign: 'middle', marginRight: 4 }}
+                      />
+                      {project.assets[selectedClip.assetId]?.name ??
+                        'Audio Asset'}
+                    </strong>
+                  </div>
+
+                  {!assetStatuses[selectedClip.assetId]?.online && (
+                    <button
+                      className="slv-btn slv-btn-danger"
+                      onClick={() =>
+                        useUIStore.getState().openDialog('relinkMedia')
+                      }
+                    >
+                      Relink Missing Audio File...
+                    </button>
+                  )}
+
+                  <div className="slv-row">
+                    <span>Track</span>
+                    <select
+                      className="slv-select"
+                      style={{ maxWidth: 165 }}
+                      value={selectedClip.trackId}
+                      onChange={(e) =>
+                        useProjectStore
+                          .getState()
+                          .updateAudioClip(selectedClip.id, {
+                            trackId: e.target.value,
+                          })
+                      }
+                      data-testid="select-audio-clip-track"
+                    >
+                      {nonGroupTracks.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="slv-grid-2">
+                    <ScrubNumberInput
+                      label="Start"
+                      value={selectedClip.startTime}
+                      min={0}
+                      max={project.settings.duration}
+                      step={0.05}
+                      decimals={2}
+                      unit="s"
+                      onChange={(startTime, tx) =>
+                        useProjectStore
+                          .getState()
+                          .updateAudioClip(selectedClip.id, { startTime }, tx)
+                      }
+                      testId="scrub-audio-start"
+                    />
+                    <ScrubNumberInput
+                      label="Dur"
+                      value={selectedClip.duration}
+                      min={0.05}
+                      max={project.settings.duration}
+                      step={0.05}
+                      decimals={2}
+                      unit="s"
+                      onChange={(duration, tx) =>
+                        useProjectStore
+                          .getState()
+                          .updateAudioClip(selectedClip.id, { duration }, tx)
+                      }
+                      testId="scrub-audio-duration"
+                    />
+                  </div>
+
+                  <ScrubNumberInput
+                    label="Trim In"
+                    value={selectedClip.trimIn}
+                    min={0}
+                    max={3600}
+                    step={0.05}
+                    decimals={2}
+                    unit="s"
+                    onChange={(trimIn, tx) =>
+                      useProjectStore
+                        .getState()
+                        .updateAudioClip(selectedClip.id, { trimIn }, tx)
+                    }
+                    testId="scrub-audio-trim-in"
+                  />
+
+                  <ScrubNumberInput
+                    label="Volume Gain"
+                    value={selectedClip.gain}
+                    min={0}
+                    max={4}
+                    step={0.05}
+                    decimals={2}
+                    unit="x"
+                    onChange={(gain, tx) =>
+                      useProjectStore
+                        .getState()
+                        .updateAudioClip(selectedClip.id, { gain }, tx)
+                    }
+                    testId="scrub-audio-gain"
+                  />
+
+                  <div className="slv-grid-2">
+                    <ScrubNumberInput
+                      label="Fade In"
+                      value={selectedClip.fadeInDuration}
+                      min={0}
+                      max={selectedClip.duration}
+                      step={0.05}
+                      decimals={2}
+                      unit="s"
+                      onChange={(fadeInDuration, tx) =>
+                        useProjectStore
+                          .getState()
+                          .updateAudioClip(
+                            selectedClip.id,
+                            { fadeInDuration },
+                            tx,
+                          )
+                      }
+                      testId="scrub-audio-fade-in"
+                    />
+                    <ScrubNumberInput
+                      label="Fade Out"
+                      value={selectedClip.fadeOutDuration}
+                      min={0}
+                      max={selectedClip.duration}
+                      step={0.05}
+                      decimals={2}
+                      unit="s"
+                      onChange={(fadeOutDuration, tx) =>
+                        useProjectStore
+                          .getState()
+                          .updateAudioClip(
+                            selectedClip.id,
+                            { fadeOutDuration },
+                            tx,
+                          )
+                      }
+                      testId="scrub-audio-fade-out"
+                    />
+                  </div>
+
+                  <div className="slv-row">
+                    <span>Fast-Forward Audio</span>
+                    <select
+                      className="slv-select"
+                      value={selectedClip.playOnFastForward}
+                      onChange={(e) =>
+                        useProjectStore
+                          .getState()
+                          .updateAudioClip(selectedClip.id, {
+                            playOnFastForward: e.target.value as
+                              | 'inherit'
+                              | 'on'
+                              | 'off',
+                          })
+                      }
+                      data-testid="select-audio-ff-policy"
+                    >
+                      <option value="inherit">Default (ON)</option>
+                      <option value="on">Always ON</option>
+                      <option value="off">Muted</option>
+                    </select>
+                  </div>
+
+                  <div className="slv-row">
+                    <span>Reverse Audio</span>
+                    <select
+                      className="slv-select"
+                      value={selectedClip.playOnReverse}
+                      onChange={(e) =>
+                        useProjectStore
+                          .getState()
+                          .updateAudioClip(selectedClip.id, {
+                            playOnReverse: e.target.value as
+                              | 'inherit'
+                              | 'on'
+                              | 'off',
+                          })
+                      }
+                      data-testid="select-audio-rev-policy"
+                    >
+                      <option value="inherit">Default (Muted)</option>
+                      <option value="on">Play Audio</option>
+                      <option value="off">Muted</option>
+                    </select>
+                  </div>
+
+                  <button
+                    className="slv-btn slv-btn-danger"
+                    onClick={() => {
+                      useProjectStore
+                        .getState()
+                        .deleteClips([selectedClip.id]);
+                      useUIStore.getState().selectClips([], false);
+                    }}
+                    data-testid="btn-delete-clip"
+                  >
+                    <Trash2 size={12} />
+                    <span>Delete Audio Clip</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* 2C. Camera Clip Inspector */}
+            {selectedClip.kind === 'camera' && (
+              <div className="slv-section" data-testid="inspector-camera-clip">
+                <div className="slv-section-header">
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <Video size={12} />
+                    <span>Camera Clip</span>
+                  </span>
+                  <span className="slv-badge slv-badge-glass">CAMERA</span>
+                </div>
+                <div className="slv-section-content">
+                  <div className="slv-row">
+                    <span>Active Camera</span>
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      <select
+                        className="slv-select"
+                        value={selectedClip.cameraId}
+                        onChange={(e) =>
+                          useProjectStore
+                            .getState()
+                            .updateCameraClip(selectedClip.id, {
+                              cameraId: e.target.value,
+                            })
+                        }
+                        data-testid="select-camera-clip-cam"
+                      >
+                        {Object.values(project.cameras).map((cam) => (
+                          <option key={cam.id} value={cam.id}>
+                            {cam.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        className="slv-btn slv-btn-icon"
+                        onClick={() => {
+                          const newCamId = useProjectStore
+                            .getState()
+                            .addCameraNode();
+                          useProjectStore
+                            .getState()
+                            .updateCameraClip(selectedClip.id, {
+                              cameraId: newCamId,
+                            });
+                        }}
+                        title="Create New Camera Node"
+                        data-testid="btn-add-camera-node"
+                      >
+                        <Plus size={12} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="slv-grid-2">
+                    <ScrubNumberInput
+                      label="Start"
+                      value={selectedClip.startTime}
+                      min={0}
+                      max={project.settings.duration}
+                      step={0.05}
+                      decimals={2}
+                      unit="s"
+                      onChange={(startTime, tx) =>
+                        useProjectStore
+                          .getState()
+                          .updateCameraClip(selectedClip.id, { startTime }, tx)
+                      }
+                      testId="scrub-cam-clip-start"
+                    />
+                    <ScrubNumberInput
+                      label="Dur"
+                      value={selectedClip.duration}
+                      min={0.1}
+                      max={project.settings.duration}
+                      step={0.05}
+                      decimals={2}
+                      unit="s"
+                      onChange={(duration, tx) =>
+                        useProjectStore
+                          .getState()
+                          .updateCameraClip(selectedClip.id, { duration }, tx)
+                      }
+                      testId="scrub-cam-clip-duration"
+                    />
+                  </div>
+
+                  <div className="slv-row">
+                    <span>Transition In</span>
+                    <select
+                      className="slv-select"
+                      value={selectedClip.transitionIn.type}
+                      onChange={(e) =>
+                        useProjectStore
+                          .getState()
+                          .updateCameraClip(selectedClip.id, {
+                            transitionIn: {
+                              ...selectedClip.transitionIn,
+                              type: e.target
+                                .value as CameraClip['transitionIn']['type'],
+                            },
+                          })
+                      }
+                      data-testid="select-cam-transition-type"
+                    >
+                      <option value="cut">Instant Cut</option>
+                      <option value="spatial3d">3D Spatial Flight</option>
+                      <option value="crossfade">Crossfade</option>
+                      <option value="slide">Slide</option>
+                      <option value="push">Push</option>
+                      <option value="wipe">Wipe</option>
+                      <option value="zoomBlur">Zoom Blur</option>
+                      <option value="dipToBlack">Dip to Black</option>
+                      <option value="dipToWhite">Dip to White</option>
+                    </select>
+                  </div>
+
+                  {selectedClip.transitionIn.type !== 'cut' && (
+                    <>
+                      <ScrubNumberInput
+                        label="Transition Dur"
+                        value={selectedClip.transitionIn.duration}
+                        min={0.05}
+                        max={selectedClip.duration}
+                        step={0.05}
+                        decimals={2}
+                        unit="s"
+                        onChange={(duration, tx) =>
+                          useProjectStore
+                            .getState()
+                            .updateCameraClip(
+                              selectedClip.id,
+                              {
+                                transitionIn: {
+                                  ...selectedClip.transitionIn,
+                                  duration,
+                                },
+                              },
+                              tx,
+                            )
+                        }
+                        testId="scrub-cam-transition-dur"
+                      />
+                      {(selectedClip.transitionIn.type === 'slide' ||
+                        selectedClip.transitionIn.type === 'push' ||
+                        selectedClip.transitionIn.type === 'wipe') && (
+                        <div className="slv-row">
+                          <span>Direction</span>
+                          <select
+                            className="slv-select"
+                            value={selectedClip.transitionIn.direction ?? 'left'}
+                            onChange={(e) =>
+                              useProjectStore
+                                .getState()
+                                .updateCameraClip(selectedClip.id, {
+                                  transitionIn: {
+                                    ...selectedClip.transitionIn,
+                                    direction: e.target.value as
+                                      | 'left'
+                                      | 'right'
+                                      | 'up'
+                                      | 'down',
+                                  },
+                                })
+                            }
+                            data-testid="select-cam-transition-dir"
+                          >
+                            <option value="left">Left</option>
+                            <option value="right">Right</option>
+                            <option value="up">Up</option>
+                            <option value="down">Down</option>
+                          </select>
+                        </div>
+                      )}
+                      <div style={{ overflowX: 'auto' }}>
+                        <BezierGraphEditor
+                          easing={selectedClip.transitionIn.easing}
+                          onChange={(easing, tx) =>
+                            useProjectStore
+                              .getState()
+                              .updateCameraClip(
+                                selectedClip.id,
+                                {
+                                  transitionIn: {
+                                    ...selectedClip.transitionIn,
+                                    easing,
+                                  },
+                                },
+                                tx,
+                              )
+                          }
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  <button
+                    className="slv-btn slv-btn-danger"
+                    onClick={() => {
+                      useProjectStore
+                        .getState()
+                        .deleteClips([selectedClip.id]);
+                      useUIStore.getState().selectClips([], false);
+                    }}
+                    data-testid="btn-delete-clip"
+                  >
+                    <Trash2 size={12} />
+                    <span>Delete Camera Clip</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* 2D. Object Clip Timing Inspector */}
+            {selectedClip.kind === 'object' && (
+              <div className="slv-section" data-testid="inspector-object-clip">
+                <div className="slv-section-header">
+                  <span>Object Clip Timing</span>
+                  <span className="slv-badge slv-badge-glass">OBJECT</span>
+                </div>
+                <div className="slv-section-content">
+                  <div className="slv-row">
+                    <span>
+                      <Layers
+                        size={12}
+                        style={{ verticalAlign: 'middle', marginRight: 4 }}
+                      />
+                      {project.objects[selectedClip.objectId]?.name ??
+                        'Scene Object'}
+                    </span>
+                    <button
+                      className="slv-btn"
+                      onClick={() => {
+                        useUIStore
+                          .getState()
+                          .selectObjects([selectedClip.objectId]);
+                        useUIStore.getState().setInspectorFocus('object');
+                      }}
+                    >
+                      Inspect Object
+                    </button>
+                  </div>
+                  <div className="slv-grid-2">
+                    <ScrubNumberInput
+                      label="Start"
+                      value={selectedClip.startTime}
+                      min={0}
+                      max={project.settings.duration}
+                      step={0.05}
+                      decimals={2}
+                      unit="s"
+                      onChange={(startTime, tx) =>
+                        useProjectStore
+                          .getState()
+                          .updateClipTiming(selectedClip.id, { startTime }, tx)
+                      }
+                    />
+                    <ScrubNumberInput
+                      label="Dur"
+                      value={selectedClip.duration}
+                      min={0.1}
+                      max={project.settings.duration}
+                      step={0.05}
+                      decimals={2}
+                      unit="s"
+                      onChange={(duration, tx) =>
+                        useProjectStore
+                          .getState()
+                          .updateClipTiming(selectedClip.id, { duration }, tx)
+                      }
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* ================================================================ */}
+        {/* 3. Canvas Default Inspector when nothing is selected             */}
+        {/* ================================================================ */}
+        {!showActionPointPanel && !showClipPanel && !showObjectPanel && (
           <div className="slv-section" data-testid="inspector-canvas-empty">
             <div className="slv-section-header">
               <span>Canvas Overview</span>
@@ -157,7 +1557,9 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
             </div>
             <div className="slv-section-content">
               <div style={{ color: 'var(--text-secondary)' }}>
-                Select an object on the canvas or Outliner to edit its 3D Transform, Clip Content mask, and Liquid Glass shader properties.
+                Select an object, timeline clip, or Action Point to edit its 3D
+                Transform, Liquid Glass shader, hybrid To/By keyframes, or AP
+                waiting loops.
               </div>
               <button
                 className="slv-btn"
@@ -180,8 +1582,10 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
           </div>
         )}
 
-        {/* Selected Object Full Inspector */}
-        {selectedObj && (
+        {/* ================================================================ */}
+        {/* 4. Selected Object Full Inspector                                */}
+        {/* ================================================================ */}
+        {showObjectPanel && selectedObj && evaluatedObj && (
           <>
             {/* Object Identity & Container Hierarchy */}
             <div className="slv-section">
@@ -265,7 +1669,85 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
               </div>
             </div>
 
-            {/* 3D Transform */}
+            {/* Linked Animations (Many-to-Many Quick Binding Section) */}
+            <div className="slv-section" data-testid="section-linked-animations">
+              <div className="slv-section-header">
+                <span>
+                  Animations ({linkedAnimationsForSelectedObj.length})
+                </span>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  <button
+                    className="slv-btn"
+                    style={{ height: 21, padding: '0 6px', fontSize: 10.5 }}
+                    onClick={() => {
+                      const cid = useProjectStore.getState().addAnimationClip({
+                        targetObjectIds: selectedObjectIds,
+                        startTime: currentTime,
+                        interpolationMode: 'to',
+                      });
+                      useUIStore.getState().selectClips([cid], true);
+                      useUIStore.getState().setExpandedClipId(cid);
+                    }}
+                    data-testid="btn-obj-add-to-anim"
+                  >
+                    <Sparkles size={10} />
+                    <span>+ To</span>
+                  </button>
+                  <button
+                    className="slv-btn"
+                    style={{ height: 21, padding: '0 6px', fontSize: 10.5 }}
+                    onClick={() => {
+                      const cid = useProjectStore.getState().addAnimationClip({
+                        targetObjectIds: selectedObjectIds,
+                        startTime: currentTime,
+                        interpolationMode: 'by',
+                      });
+                      useUIStore.getState().selectClips([cid], true);
+                      useUIStore.getState().setExpandedClipId(cid);
+                    }}
+                    data-testid="btn-obj-add-by-anim"
+                  >
+                    <Repeat size={10} />
+                    <span>+ By</span>
+                  </button>
+                </div>
+              </div>
+              {linkedAnimationsForSelectedObj.length > 0 && (
+                <div className="slv-section-content">
+                  {linkedAnimationsForSelectedObj.map((ac) => (
+                    <button
+                      key={ac.id}
+                      className="slv-btn"
+                      style={{
+                        justifyContent: 'space-between',
+                        width: '100%',
+                        height: 25,
+                      }}
+                      onClick={() => {
+                        useUIStore.getState().selectClips([ac.id], true);
+                        useUIStore.getState().setExpandedClipId(ac.id);
+                      }}
+                      data-testid={`btn-inspect-linked-anim-${ac.id}`}
+                    >
+                      <span
+                        style={{
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {ac.name}
+                      </span>
+                      <span className="slv-badge slv-badge-glass">
+                        {ac.interpolationMode.toUpperCase()} ·{' '}
+                        {ac.startTime.toFixed(1)}s
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 3D Transform (Live Evaluated + AP Snap Auto-Keyframe aware) */}
             <div className="slv-section">
               <div className="slv-section-header">
                 <span>Transform (3D)</span>
@@ -274,34 +1756,52 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                 <div className="slv-grid-3">
                   <ScrubNumberInput
                     label="X"
-                    value={selectedObj.transform.x}
+                    value={evaluatedObj.transform.x}
                     step={1}
                     onChange={(x, tx) =>
                       useProjectStore
                         .getState()
-                        .updateObjectTransform(selectedObj.id, { x }, tx)
+                        .applyTransformAtPlayhead(
+                          selectedObj.id,
+                          { x },
+                          currentTime,
+                          apSnapAutoKeyframe,
+                          tx,
+                        )
                     }
                     testId="scrub-transform-x"
                   />
                   <ScrubNumberInput
                     label="Y"
-                    value={selectedObj.transform.y}
+                    value={evaluatedObj.transform.y}
                     step={1}
                     onChange={(y, tx) =>
                       useProjectStore
                         .getState()
-                        .updateObjectTransform(selectedObj.id, { y }, tx)
+                        .applyTransformAtPlayhead(
+                          selectedObj.id,
+                          { y },
+                          currentTime,
+                          apSnapAutoKeyframe,
+                          tx,
+                        )
                     }
                     testId="scrub-transform-y"
                   />
                   <ScrubNumberInput
                     label="Z"
-                    value={selectedObj.transform.z}
+                    value={evaluatedObj.transform.z}
                     step={2}
                     onChange={(z, tx) =>
                       useProjectStore
                         .getState()
-                        .updateObjectTransform(selectedObj.id, { z }, tx)
+                        .applyTransformAtPlayhead(
+                          selectedObj.id,
+                          { z },
+                          currentTime,
+                          apSnapAutoKeyframe,
+                          tx,
+                        )
                     }
                     testId="scrub-transform-z"
                   />
@@ -310,7 +1810,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                 <div className="slv-grid-2">
                   <ScrubNumberInput
                     label="W"
-                    value={selectedObj.transform.width}
+                    value={evaluatedObj.transform.width}
                     min={4}
                     max={16384}
                     step={2}
@@ -318,13 +1818,19 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     onChange={(width, tx) =>
                       useProjectStore
                         .getState()
-                        .updateObjectTransform(selectedObj.id, { width }, tx)
+                        .applyTransformAtPlayhead(
+                          selectedObj.id,
+                          { width },
+                          currentTime,
+                          apSnapAutoKeyframe,
+                          tx,
+                        )
                     }
                     testId="scrub-transform-w"
                   />
                   <ScrubNumberInput
                     label="H"
-                    value={selectedObj.transform.height}
+                    value={evaluatedObj.transform.height}
                     min={4}
                     max={16384}
                     step={2}
@@ -332,7 +1838,13 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     onChange={(height, tx) =>
                       useProjectStore
                         .getState()
-                        .updateObjectTransform(selectedObj.id, { height }, tx)
+                        .applyTransformAtPlayhead(
+                          selectedObj.id,
+                          { height },
+                          currentTime,
+                          apSnapAutoKeyframe,
+                          tx,
+                        )
                     }
                     testId="scrub-transform-h"
                   />
@@ -341,37 +1853,55 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                 <div className="slv-grid-3">
                   <ScrubNumberInput
                     label="Rx"
-                    value={selectedObj.transform.rx}
+                    value={evaluatedObj.transform.rx}
                     step={1}
                     unit="°"
                     onChange={(rx, tx) =>
                       useProjectStore
                         .getState()
-                        .updateObjectTransform(selectedObj.id, { rx }, tx)
+                        .applyTransformAtPlayhead(
+                          selectedObj.id,
+                          { rx },
+                          currentTime,
+                          apSnapAutoKeyframe,
+                          tx,
+                        )
                     }
                     testId="scrub-transform-rx"
                   />
                   <ScrubNumberInput
                     label="Ry"
-                    value={selectedObj.transform.ry}
+                    value={evaluatedObj.transform.ry}
                     step={1}
                     unit="°"
                     onChange={(ry, tx) =>
                       useProjectStore
                         .getState()
-                        .updateObjectTransform(selectedObj.id, { ry }, tx)
+                        .applyTransformAtPlayhead(
+                          selectedObj.id,
+                          { ry },
+                          currentTime,
+                          apSnapAutoKeyframe,
+                          tx,
+                        )
                     }
                     testId="scrub-transform-ry"
                   />
                   <ScrubNumberInput
                     label="Rz"
-                    value={selectedObj.transform.rz}
+                    value={evaluatedObj.transform.rz}
                     step={1}
                     unit="°"
                     onChange={(rz, tx) =>
                       useProjectStore
                         .getState()
-                        .updateObjectTransform(selectedObj.id, { rz }, tx)
+                        .applyTransformAtPlayhead(
+                          selectedObj.id,
+                          { rz },
+                          currentTime,
+                          apSnapAutoKeyframe,
+                          tx,
+                        )
                     }
                     testId="scrub-transform-rz"
                   />
@@ -380,7 +1910,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                 <div className="slv-grid-2">
                   <ScrubNumberInput
                     label="Scale X"
-                    value={selectedObj.transform.scaleX}
+                    value={evaluatedObj.transform.scaleX}
                     min={0.05}
                     max={20}
                     step={0.05}
@@ -388,12 +1918,18 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     onChange={(scaleX, tx) =>
                       useProjectStore
                         .getState()
-                        .updateObjectTransform(selectedObj.id, { scaleX }, tx)
+                        .applyTransformAtPlayhead(
+                          selectedObj.id,
+                          { scaleX },
+                          currentTime,
+                          apSnapAutoKeyframe,
+                          tx,
+                        )
                     }
                   />
                   <ScrubNumberInput
                     label="Scale Y"
-                    value={selectedObj.transform.scaleY}
+                    value={evaluatedObj.transform.scaleY}
                     min={0.05}
                     max={20}
                     step={0.05}
@@ -401,7 +1937,13 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     onChange={(scaleY, tx) =>
                       useProjectStore
                         .getState()
-                        .updateObjectTransform(selectedObj.id, { scaleY }, tx)
+                        .applyTransformAtPlayhead(
+                          selectedObj.id,
+                          { scaleY },
+                          currentTime,
+                          apSnapAutoKeyframe,
+                          tx,
+                        )
                     }
                   />
                 </div>
@@ -662,7 +2204,8 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                           type="color"
                           value={selectedObj.material.fill.color}
                           onChange={(e) => {
-                            if (selectedObj.material.fill.type !== 'solid') return;
+                            if (selectedObj.material.fill.type !== 'solid')
+                              return;
                             useProjectStore
                               .getState()
                               .updateObjectMaterial(
@@ -690,7 +2233,8 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                             decimals={0}
                             unit="%"
                             onChange={(pct, tx) => {
-                              if (selectedObj.material.fill.type !== 'solid') return;
+                              if (selectedObj.material.fill.type !== 'solid')
+                                return;
                               useProjectStore
                                 .getState()
                                 .updateObjectMaterial(
@@ -713,7 +2257,8 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     {(selectedObj.material.fill.type === 'linearGradient' ||
                       selectedObj.material.fill.type === 'radialGradient') && (
                       <>
-                        {selectedObj.material.fill.type === 'linearGradient' && (
+                        {selectedObj.material.fill.type ===
+                          'linearGradient' && (
                           <ScrubNumberInput
                             label="Angle"
                             value={selectedObj.material.fill.angle}
@@ -783,7 +2328,9 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                                   )
                                     return;
                                   const stops = f.stops.map((s, i) =>
-                                    i === idx ? { ...s, opacity: pct / 100 } : s,
+                                    i === idx
+                                      ? { ...s, opacity: pct / 100 }
+                                      : s,
                                   );
                                   useProjectStore
                                     .getState()

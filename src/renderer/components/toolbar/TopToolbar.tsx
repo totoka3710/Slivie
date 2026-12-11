@@ -4,6 +4,9 @@ import {
   Archive,
   Box,
   Circle,
+  Columns2,
+  Compass,
+  ExternalLink,
   FilePlus2,
   FolderOpen,
   Frame,
@@ -22,10 +25,11 @@ import {
   Star,
   Sun,
   Undo2,
+  Video,
   ZapOff,
 } from 'lucide-react';
 import { useProjectStore } from '@renderer/store/projectStore';
-import { PreviewQuality, useUIStore } from '@renderer/store/uiStore';
+import { PreviewQuality, useUIStore, ViewportMode } from '@renderer/store/uiStore';
 
 export const TopToolbar: React.FC = () => {
   const project = useProjectStore((s) => s.project);
@@ -39,6 +43,8 @@ export const TopToolbar: React.FC = () => {
   const theme = useUIStore((s) => s.theme);
   const activeTool = useUIStore((s) => s.activeTool);
   const gizmo3dEnabled = useUIStore((s) => s.gizmo3dEnabled);
+  const viewportMode = useUIStore((s) => s.viewportMode);
+  const detachedPanes = useUIStore((s) => s.detachedPanes);
   const previewQuality = useUIStore((s) => s.previewQuality);
   const effectBypass = useUIStore((s) => s.effectBypass);
   const viewportZoom = useUIStore((s) => s.viewportZoom);
@@ -341,16 +347,56 @@ export const TopToolbar: React.FC = () => {
         </button>
       </div>
 
-      {/* 3D Gizmo Toggle */}
+      {/* 3D Gizmo Toggle & Viewport 3-Mode Switcher (SPEC.md §4.1, §4.5) */}
       <div className="slv-toolbar-group">
         <button
           className={`slv-btn ${gizmo3dEnabled ? 'active' : ''}`}
           onClick={() => useUIStore.getState().setGizmo3dEnabled(!gizmo3dEnabled)}
-          title="3D Gizmo Mode (Unlocks Z-axis drag & Rx/Ry 3D rotation handles)"
+          title="3D Gizmo Mode (Unlocks X/Y/Z 3D translation arrows, Rx/Ry/Rz rings & scale handles)"
           data-testid="btn-toggle-3d-gizmo"
         >
           <Box size={14} />
           <span>3D Gizmo</span>
+        </button>
+      </div>
+
+      <div className="slv-toolbar-group" data-testid="viewport-mode-group">
+        {(
+          [
+            ['camera', 'Camera', Video, 'Camera View (Active Camera Output)'],
+            ['free', 'Free 3D', Compass, 'Free View (Orbit 3D Space & Camera Frustums)'],
+            ['dual', 'Dual', Columns2, 'Dual View (Camera + Free 3D Side-by-Side)'],
+          ] as Array<[ViewportMode, string, typeof Video, string]>
+        ).map(([mode, label, Icon, tip]) => (
+          <button
+            key={mode}
+            className={`slv-btn ${viewportMode === mode ? 'active' : ''}`}
+            onClick={() => useUIStore.getState().setViewportMode(mode)}
+            title={tip}
+            data-testid={`btn-view-${mode}`}
+          >
+            <Icon size={13} />
+            <span>{label}</span>
+          </button>
+        ))}
+        <button
+          className={`slv-btn slv-btn-icon ${detachedPanes.includes('viewport-free') ? 'active' : ''}`}
+          onClick={() => {
+            if (detachedPanes.includes('viewport-free')) {
+              void window.slivieApi?.dockPane('viewport-free');
+            } else {
+              useUIStore.getState().setViewportMode('dual');
+              void window.slivieApi?.detachPane('viewport-free');
+            }
+          }}
+          title={
+            detachedPanes.includes('viewport-free')
+              ? 'Re-dock Detached Free 3D View Window'
+              : 'Open Dual Free 3D View in Separate Window'
+          }
+          data-testid="btn-popout-freeview"
+        >
+          <ExternalLink size={13} />
         </button>
       </div>
 

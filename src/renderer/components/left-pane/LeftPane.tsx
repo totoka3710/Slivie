@@ -13,6 +13,7 @@ import {
   Sparkles,
   Trash2,
   Unlock,
+  Video,
   Volume2,
 } from 'lucide-react';
 import { PaneHeader } from '@renderer/components/floating/PaneHeader';
@@ -20,6 +21,8 @@ import { useProjectStore } from '@renderer/store/projectStore';
 import { useUIStore } from '@renderer/store/uiStore';
 import { BUILTIN_MATERIAL_PRESETS } from '@shared/schema/presets';
 import { SceneObject } from '@shared/schema/project';
+import { evaluateCameraStateAtTime } from '@renderer/engine/evaluator/TimelineEvaluator';
+import { resolveEffectiveObjectSpace } from '@shared/math/math3d';
 
 export interface LeftPaneProps {
   isFloatingWindow?: boolean;
@@ -35,7 +38,18 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
   const activeTab = useUIStore((s) => s.leftPaneTab);
   const selectedObjectIds = useUIStore((s) => s.selectedObjectIds);
   const selectedClipIds = useUIStore((s) => s.selectedClipIds);
+  const selectedCameraId = useUIStore((s) => s.selectedCameraId);
+  const inspectorFocus = useUIStore((s) => s.inspectorFocus);
   const currentTime = useUIStore((s) => s.currentTime);
+
+  const activeCameraEval = evaluateCameraStateAtTime(project, currentTime);
+
+  const trackIdByObjId = new Map<string, string>();
+  for (const clip of Object.values(project.clips)) {
+    if (clip.kind === 'object' && !trackIdByObjId.has(clip.objectId)) {
+      trackIdByObjId.set(clip.objectId, clip.trackId);
+    }
+  }
 
   const animHighlightedObjIds = new Set<string>();
   for (const cid of selectedClipIds) {
@@ -170,8 +184,18 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                 <Scissors size={9} />
               </span>
             )}
-            {obj.space === 'hud' && (
-              <span className="slv-badge slv-badge-online">HUD</span>
+            {resolveEffectiveObjectSpace(
+              obj,
+              project.objects,
+              project,
+              trackIdByObjId,
+            ) === 'hud' && (
+              <span
+                className="slv-badge slv-badge-online"
+                data-testid={`outliner-hud-badge-${obj.id}`}
+              >
+                HUD
+              </span>
             )}
             <button
               className="slv-btn slv-btn-icon"
@@ -318,6 +342,105 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
             ) : (
               renderTreeNodes(null, 0)
             )}
+
+            {/* Cameras Section (SPEC.md §4.3) */}
+            <div
+              style={{
+                marginTop: 10,
+                paddingTop: 8,
+                borderTop: '1px solid var(--border-subtle)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 4,
+              }}
+              data-testid="outliner-cameras-section"
+            >
+              <div className="slv-row">
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 700,
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  Cameras ({Object.keys(project.cameras).length})
+                </span>
+                <button
+                  className="slv-btn"
+                  style={{ height: 22, padding: '0 6px', fontSize: 10.5 }}
+                  onClick={() => {
+                    const camId = useProjectStore.getState().addCameraNode();
+                    useUIStore.getState().selectCamera(camId);
+                  }}
+                  title="Add New 3D Camera"
+                  data-testid="btn-outliner-add-camera"
+                >
+                  <Plus size={11} />
+                  <span>Camera</span>
+                </button>
+              </div>
+              {Object.values(project.cameras).map((cam) => {
+                const isSelectedCam =
+                  inspectorFocus === 'camera' && selectedCameraId === cam.id;
+                const isActiveCam = activeCameraEval.activeCameraId === cam.id;
+                return (
+                  <div
+                    key={cam.id}
+                    className={`slv-tree-item ${isSelectedCam ? 'selected' : ''}`}
+                    onClick={() => useUIStore.getState().selectCamera(cam.id)}
+                    data-testid={`outliner-camera-${cam.id}`}
+                  >
+                    <Video size={13} color={isActiveCam ? 'var(--accent)' : '#a78bfa'} />
+                    <span
+                      style={{
+                        flex: 1,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {cam.name}
+                    </span>
+                    {isActiveCam && (
+                      <span className="slv-badge slv-badge-glass">ACTIVE</span>
+                    )}
+                    <button
+                      className="slv-btn slv-btn-icon"
+                      style={{ height: 20, minWidth: 20, padding: 0 }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const cloneId = useProjectStore
+                          .getState()
+                          .duplicateCameraNode(cam.id);
+                        if (cloneId) {
+                          useUIStore.getState().selectCamera(cloneId);
+                        }
+                      }}
+                      title="Duplicate Camera"
+                      data-testid={`btn-dup-camera-${cam.id}`}
+                    >
+                      <Copy size={11} />
+                    </button>
+                    <button
+                      className="slv-btn slv-btn-icon"
+                      style={{ height: 20, minWidth: 20, padding: 0 }}
+                      disabled={Object.keys(project.cameras).length <= 1}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        useProjectStore.getState().deleteCameraNode(cam.id);
+                        if (selectedCameraId === cam.id) {
+                          useUIStore.getState().selectCamera(null);
+                        }
+                      }}
+                      title="Delete Camera"
+                      data-testid={`btn-del-camera-${cam.id}`}
+                    >
+                      <Trash2 size={11} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
 

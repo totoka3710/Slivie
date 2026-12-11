@@ -1,11 +1,19 @@
 import { AssetAvailabilityInfo } from '@shared/ipc/channels';
+import { computeWorldZ, hexToRgbaTuple } from '@shared/math/geometry';
 import {
-  computeWorldMat2D,
-  computeWorldZ,
-  hexToRgbaTuple,
-  Mat2D,
-} from '@shared/math/geometry';
+  buildCameraFrustumLineSegments,
+  canvasToWorldGl,
+  computeCameraMatrices,
+  computeWorldMat4,
+  Mat4,
+  mat4ExtractUpper3x3,
+  mat4Identity,
+  mat4Multiply,
+  mat4OrthoCanvas,
+  resolveWorldDrawOrder,
+} from '@shared/math/math3d';
 import {
+  CameraNode,
   FillSpec,
   SceneObject,
   ShapePrimitive,
@@ -13,6 +21,9 @@ import {
 } from '@shared/schema/project';
 import { PreviewQuality } from '@renderer/store/uiStore';
 import {
+  ActiveCameraTransition,
+  CameraTransitionDirection,
+  CameraTransitionType,
   EvaluatedSceneSnapshot,
   evaluateProjectAtTime,
   isTrackEffectivelyVisible,
@@ -24,6 +35,11 @@ import {
   OBJECT_FRAG_GLSL,
   OBJECT_VERT_GLSL,
 } from './shaders/LiquidGlassShader';
+import {
+  CAMERA_TRANSITION_FRAG_GLSL,
+  LINE_3D_FRAG_GLSL,
+  LINE_3D_VERT_GLSL,
+} from './shaders/CameraTransitionShader';
 import { WebGLTextureCache } from './TextureCache';
 
 interface FramebufferBundle {
@@ -41,6 +57,23 @@ export interface RenderFrameParams {
   currentTime: number;
   previewQuality: PreviewQuality;
   effectBypass: boolean;
+  /** Optional observer camera (e.g. Free View orbit camera) */
+  cameraOverride?: CameraNode;
+  /** Draw 3D grid, canvas frame, world axes & all camera frustums (Free View) */
+  show3dHelpers?: boolean;
+  /** Whether to draw HUD screen-space fixed objects (default true) */
+  renderHud?: boolean;
+  /** Currently inspected/selected camera ID for highlight in Free View */
+  selectedCameraId?: string | null;
+}
+
+export interface CompositorDrawStats {
+  worldRenderedIds: string[];
+  worldCulledIds: string[];
+  hudRenderedIds: string[];
+  transitionType: CameraTransitionType | null;
+  transitionProgress: number;
+  activeCameraId: string | null;
 }
 
 function compileShader(
@@ -116,14 +149,61 @@ function mapPrimitiveToShaderKind(primitive: ShapePrimitive | 'custom'): number 
   }
 }
 
+function mapTransitionTypeToShaderId(type: CameraTransitionType): number {
+  switch (type) {
+    case 'crossfade':
+      return 0;
+    case 'slide':
+      return 1;
+    case 'push':
+      return 2;
+    case 'wipe':
+      return 3;
+    case 'zoomBlur':
+      return 4;
+    case 'dipToBlack':
+      return 5;
+    case 'dipToWhite':
+      return 6;
+    default:
+      return 0;
+  }
+}
+
+function mapDirectionToShaderId(dir: CameraTransitionDirection): number {
+  switch (dir) {
+    case 'left':
+      return 0;
+    case 'right':
+      return 1;
+    case 'up':
+      return 2;
+    case 'down':
+      return 3;
+  }
+}
+
+function isMultiPassTransition(
+  trans: ActiveCameraTransition | null,
+): trans is ActiveCameraTransition {
+  return (
+    trans !== null &&
+    trans.type !== 'cut' &&
+    trans.type !== 'spatial3d'
+  );
+}
+
 /**
- * Multi-Pass WebGL2 Real-Time Compositor:
- * - Internal FBO resolution scaling (Full / 1/2 / 1/4)
- * - Effect Bypass instant single-pass fallback
- * - Multi-layer Dual-Kawase Backdrop Blur + Liquid Glass bevel refraction,
- *   chromatic aberration, backdrop grading, directional specular rim, frost grain
- * - Arbitrary-depth Stencil Buffer `clipContent` masking for nested containers
- * - Shapes, Containers, Images, and procedural "MEDIA OFFLINE" fallback
+ * Multi-Pass WebGL2 Real-Time 3D Compositor:
+ * - Full 3D perspective camera projection & orthographic HUD screen-space fixed pass
+ * - Z-distance depth sorting + coplanar same-Z backface auto-flip (`autoFlipCoplanarOrder`)
+ *   and per-object backface mirror/cull control (`SPEC.md` §4.2)
+ * - Multi-pass FBO camera transitions: cut, spatial3d, crossfade, slide, push, wipe,
+ *   zoomBlur, dipToBlack, dipToWhite (`SPEC.md` §4.3)
+ * - Multi-layer Dual-Kawase Backdrop Blur + Liquid Glass bevel refraction, chromatic aberration,
+ *   backdrop grading, directional specular rim, frost grain
+ * - Arbitrary-depth Stencil Buffer `clipContent` masking in full 3D perspective
+ * - Free View 3D wireframe helpers (canvas frame, grid, axes, all camera frustums & flight path)
  */
 export class WebGL2Compositor {
   private canvas: HTMLCanvasElement;
@@ -133,21 +213,36 @@ export class WebGL2Compositor {
   private bgProgram: WebGLProgram;
   private blurProgram: WebGLProgram;
   private objProgram: WebGLProgram;
+  private transitionProgram: WebGLProgram;
+  private lineProgram: WebGLProgram;
 
   private fsQuadVao: WebGLVertexArrayObject;
   private fsQuadVbo: WebGLBuffer;
   private unitQuadVao: WebGLVertexArrayObject;
   private unitQuadVbo: WebGLBuffer;
+  private lineVao: WebGLVertexArrayObject;
+  private lineVbo: WebGLBuffer;
 
   private accumFbo: FramebufferBundle | null = null;
   private snapshotFbo: FramebufferBundle | null = null;
   private blurPingFbo: FramebufferBundle | null = null;
   private blurPongFbo: FramebufferBundle | null = null;
+  private transitionFromFbo: FramebufferBundle | null = null;
+  private transitionToFbo: FramebufferBundle | null = null;
 
   private lastFboWidth = 0;
   private lastFboHeight = 0;
   private lastCanvasWidth = 1920;
   private lastCanvasHeight = 1080;
+
+  private lastStats: CompositorDrawStats = {
+    worldRenderedIds: [],
+    worldCulledIds: [],
+    hudRenderedIds: [],
+    transitionType: null,
+    transitionProgress: 0,
+    activeCameraId: null,
+  };
 
   constructor(canvas: HTMLCanvasElement, onAsyncAssetLoaded: () => void) {
     this.canvas = canvas;
@@ -168,6 +263,12 @@ export class WebGL2Compositor {
     this.bgProgram = linkProgram(gl, FULLSCREEN_VERT_GLSL, BACKGROUND_FRAG_GLSL);
     this.blurProgram = linkProgram(gl, FULLSCREEN_VERT_GLSL, BLUR_FRAG_GLSL);
     this.objProgram = linkProgram(gl, OBJECT_VERT_GLSL, OBJECT_FRAG_GLSL);
+    this.transitionProgram = linkProgram(
+      gl,
+      FULLSCREEN_VERT_GLSL,
+      CAMERA_TRANSITION_FRAG_GLSL,
+    );
+    this.lineProgram = linkProgram(gl, LINE_3D_VERT_GLSL, LINE_3D_FRAG_GLSL);
 
     // Fullscreen NDC quad [-1..1]
     const fsVao = gl.createVertexArray()!;
@@ -198,13 +299,27 @@ export class WebGL2Compositor {
     );
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.bindVertexArray(null);
     this.unitQuadVao = uVao;
     this.unitQuadVbo = uVbo;
+
+    // Dynamic 3D line buffer for frustums & 3D spatial grid
+    const lVao = gl.createVertexArray()!;
+    const lVbo = gl.createBuffer()!;
+    gl.bindVertexArray(lVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, lVbo);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    this.lineVao = lVao;
+    this.lineVbo = lVbo;
   }
 
   getInternalResolution(): { width: number; height: number } {
     return { width: this.lastFboWidth, height: this.lastFboHeight };
+  }
+
+  getLastDrawStats(): CompositorDrawStats {
+    return this.lastStats;
   }
 
   /**
@@ -221,16 +336,18 @@ export class WebGL2Compositor {
       0,
       Math.min(
         this.accumFbo.width - 1,
-        Math.floor((canvasX / Math.max(1, this.lastCanvasWidth)) * this.accumFbo.width),
+        Math.floor(
+          (canvasX / Math.max(1, this.lastCanvasWidth)) * this.accumFbo.width,
+        ),
       ),
     );
-    // WebGL FBO Y=0 is bottom, whereas logical canvas Y=0 is top
     const fy = Math.max(
       0,
       Math.min(
         this.accumFbo.height - 1,
         Math.floor(
-          (1 - canvasY / Math.max(1, this.lastCanvasHeight)) * this.accumFbo.height,
+          (1 - canvasY / Math.max(1, this.lastCanvasHeight)) *
+            this.accumFbo.height,
         ),
       ),
     );
@@ -250,12 +367,14 @@ export class WebGL2Compositor {
       currentTime,
       previewQuality,
       effectBypass,
+      cameraOverride,
+      show3dHelpers = false,
+      renderHud = true,
+      selectedCameraId = null,
     } = params;
     const gl = this.gl;
     const resolvedScene =
       evaluatedScene ?? evaluateProjectAtTime(project, currentTime);
-    const resolvedObjects = resolvedScene.objects;
-    const activeObjectIds = resolvedScene.activeObjectIds;
 
     const canvasW = project.settings.width;
     const canvasH = project.settings.height;
@@ -273,125 +392,118 @@ export class WebGL2Compositor {
     }
 
     const accum = this.accumFbo!;
+    const camEval = resolvedScene.cameraEvaluation;
+    const activeTransition = cameraOverride ? null : camEval.transition;
 
-    // 1. Bind accumFbo & clear color + stencil
-    gl.bindFramebuffer(gl.FRAMEBUFFER, accum.fbo);
-    gl.viewport(0, 0, fboW, fboH);
-    gl.disable(gl.DEPTH_TEST);
-    gl.disable(gl.STENCIL_TEST);
-    gl.disable(gl.BLEND);
-    gl.clearColor(0.05, 0.07, 0.11, 1.0);
-    gl.clearStencil(0);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+    // Build track priority & insertion rank maps once per frame
+    const { trackRankByObjId, insertionOrderByObjId } =
+      this.buildObjectRankMaps(project, resolvedScene, currentTime);
 
-    // 2. Render Canvas Background Fill (solid / linear / radial gradient)
-    this.renderBackgroundPass(project.settings.background);
+    const worldRenderedIds: string[] = [];
+    const worldCulledIds: string[] = [];
+    const hudRenderedIds: string[] = [];
 
-    // 3. Collect visible scene hierarchy sorted back-to-front
-    const trackOrderMap = new Map<string, number>();
-    const visibleTrackIds = new Set<string>();
-    project.tracks.forEach((trk, idx) => {
-      trackOrderMap.set(trk.id, idx);
-      if (isTrackEffectivelyVisible(trk.id, project.tracks)) {
-        visibleTrackIds.add(trk.id);
-      }
-    });
+    // 1. World Space 3D Render Pass (single camera, spatial3d flight, or multi-pass FBO transition)
+    if (isMultiPassTransition(activeTransition)) {
+      this.ensureTransitionFramebuffers(fboW, fboH);
+      const fromFbo = this.transitionFromFbo!;
+      const toFbo = this.transitionToFbo!;
 
-    const bestTrackRankByObjId = new Map<string, number>();
-    for (const clip of Object.values(project.clips)) {
-      if (clip.kind === 'object') {
-        if (!visibleTrackIds.has(clip.trackId)) continue;
-        const inRange =
-          currentTime >= clip.startTime - 1e-4 &&
-          currentTime <= clip.startTime + clip.duration + 1e-4;
-        if (!inRange && bestTrackRankByObjId.has(clip.objectId)) continue;
-        const rank = trackOrderMap.get(clip.trackId) ?? 999;
-        const prev = bestTrackRankByObjId.get(clip.objectId);
-        if (prev === undefined || rank < prev) {
-          bestTrackRankByObjId.set(clip.objectId, rank);
-        }
-      }
-    }
-
-    const isObjectActive = (obj: SceneObject): boolean =>
-      activeObjectIds.has(obj.id);
-
-    // Sort helper: smaller Z first (further back); if equal Z, larger trackIndex first (lower track = background)
-    const compareDrawOrder = (a: SceneObject, b: SceneObject): number => {
-      if (a.space !== b.space) {
-        return a.space === 'world' ? -1 : 1; // HUD drawn last
-      }
-      const za = computeWorldZ(a.id, resolvedObjects);
-      const zb = computeWorldZ(b.id, resolvedObjects);
-      if (Math.abs(za - zb) > 1e-4) {
-        return za - zb;
-      }
-      const trackIdxA = bestTrackRankByObjId.get(a.id) ?? 999;
-      const trackIdxB = bestTrackRankByObjId.get(b.id) ?? 999;
-      return trackIdxB - trackIdxA; // Higher track index (bottom track) drawn first
-    };
-
-    const childrenByParent = new Map<string | null, SceneObject[]>();
-    for (const obj of Object.values(resolvedObjects)) {
-      const parentKey =
-        obj.parentId && resolvedObjects[obj.parentId] ? obj.parentId : null;
-      const list = childrenByParent.get(parentKey) ?? [];
-      list.push(obj);
-      childrenByParent.set(parentKey, list);
-    }
-    for (const [, list] of childrenByParent) {
-      list.sort(compareDrawOrder);
-    }
-
-    // 4. Enable stencil testing and recursively render back-to-front with nested clipContent support
-    gl.enable(gl.STENCIL_TEST);
-
-    const renderSubtree = (node: SceneObject, stencilLevel: number): void => {
-      if (!isObjectActive(node)) return;
-
-      const worldMat = computeWorldMat2D(node.id, resolvedObjects);
-
-      // Draw the node itself into accumFbo at current stencilLevel
-      this.renderSingleObject({
-        obj: node,
-        worldMat,
+      this.renderWorldPassIntoTarget({
+        targetFbo: fromFbo,
+        camera: activeTransition.fromCamera,
         project,
+        resolvedScene,
         assetStatuses,
         fboW,
         fboH,
         qualityScale: q,
         effectBypass,
-        stencilLevel,
+        trackRankByObjId,
+        insertionOrderByObjId,
       });
 
-      const children = childrenByParent.get(node.id);
-      if (!children || children.length === 0) return;
+      const toStats = this.renderWorldPassIntoTarget({
+        targetFbo: toFbo,
+        camera: activeTransition.toCamera,
+        project,
+        resolvedScene,
+        assetStatuses,
+        fboW,
+        fboH,
+        qualityScale: q,
+        effectBypass,
+        trackRankByObjId,
+        insertionOrderByObjId,
+      });
+      worldRenderedIds.push(...toStats.rendered);
+      worldCulledIds.push(...toStats.culled);
 
-      if (node.clipContent && stencilLevel < 254) {
-        // Increment stencil buffer inside parent's silhouette
-        this.writeStencilMask(node, worldMat, project, stencilLevel, 'increment');
+      this.renderTransitionComposite({
+        targetFbo: accum,
+        fromTex: fromFbo.colorTex,
+        toTex: toFbo.colorTex,
+        transition: activeTransition,
+        fboW,
+        fboH,
+      });
+    } else {
+      const renderCam = cameraOverride ?? camEval.resolvedCamera;
+      const stats = this.renderWorldPassIntoTarget({
+        targetFbo: accum,
+        camera: renderCam,
+        project,
+        resolvedScene,
+        assetStatuses,
+        fboW,
+        fboH,
+        qualityScale: q,
+        effectBypass,
+        trackRankByObjId,
+        insertionOrderByObjId,
+      });
+      worldRenderedIds.push(...stats.rendered);
+      worldCulledIds.push(...stats.culled);
 
-        for (const child of children) {
-          renderSubtree(child, stencilLevel + 1);
-        }
-
-        // Decrement stencil buffer back to restore parent level
-        this.writeStencilMask(node, worldMat, project, stencilLevel + 1, 'decrement');
-      } else {
-        for (const child of children) {
-          renderSubtree(child, stencilLevel);
-        }
+      if (show3dHelpers) {
+        this.render3dSceneHelpers({
+          targetFbo: accum,
+          observerCamera: renderCam,
+          project,
+          resolvedScene,
+          selectedCameraId,
+          fboW,
+          fboH,
+        });
       }
-    };
-
-    const roots = childrenByParent.get(null) ?? [];
-    for (const root of roots) {
-      renderSubtree(root, 0);
     }
 
-    gl.disable(gl.STENCIL_TEST);
+    // 2. HUD Screen-Space Fixed Render Pass (ignores 3D camera transform & transitions)
+    if (renderHud) {
+      const hudIds = this.renderHudPassIntoTarget({
+        targetFbo: accum,
+        project,
+        resolvedScene,
+        assetStatuses,
+        fboW,
+        fboH,
+        qualityScale: q,
+        effectBypass,
+        trackRankByObjId,
+      });
+      hudRenderedIds.push(...hudIds);
+    }
 
-    // 5. Blit accumFbo to default canvas framebuffer
+    this.lastStats = {
+      worldRenderedIds,
+      worldCulledIds,
+      hudRenderedIds,
+      transitionType: activeTransition ? activeTransition.type : null,
+      transitionProgress: activeTransition ? activeTransition.easedProgress : 0,
+      activeCameraId: camEval.activeCameraId,
+    };
+
+    // 3. Blit accumFbo to default canvas framebuffer
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, accum.fbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
     gl.blitFramebuffer(
@@ -409,6 +521,602 @@ export class WebGL2Compositor {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
+  private buildObjectRankMaps(
+    project: SlivieProject,
+    resolvedScene: EvaluatedSceneSnapshot,
+    currentTime: number,
+  ): {
+    trackRankByObjId: Map<string, number>;
+    insertionOrderByObjId: Map<string, number>;
+  } {
+    const trackOrderMap = new Map<string, number>();
+    const visibleTrackIds = new Set<string>();
+    project.tracks.forEach((trk, idx) => {
+      trackOrderMap.set(trk.id, idx);
+      if (isTrackEffectivelyVisible(trk.id, project.tracks)) {
+        visibleTrackIds.add(trk.id);
+      }
+    });
+
+    const trackRankByObjId = new Map<string, number>();
+    for (const clip of Object.values(project.clips)) {
+      if (clip.kind === 'object') {
+        if (!visibleTrackIds.has(clip.trackId)) continue;
+        const inRange =
+          currentTime >= clip.startTime - 1e-4 &&
+          currentTime <= clip.startTime + clip.duration + 1e-4;
+        if (!inRange && trackRankByObjId.has(clip.objectId)) continue;
+        const rank = trackOrderMap.get(clip.trackId) ?? 999;
+        const prev = trackRankByObjId.get(clip.objectId);
+        if (prev === undefined || rank < prev) {
+          trackRankByObjId.set(clip.objectId, rank);
+        }
+      }
+    }
+
+    // Insertion order with hierarchy depth bias so children naturally sit above their non-clipping parent on same track
+    const insertionOrderByObjId = new Map<string, number>();
+    const objKeys = Object.keys(resolvedScene.objects);
+    const computeDepth = (oid: string): number => {
+      let depth = 0;
+      let curr = resolvedScene.objects[oid]?.parentId ?? null;
+      const seen = new Set<string>([oid]);
+      while (curr && resolvedScene.objects[curr] && !seen.has(curr)) {
+        seen.add(curr);
+        depth += 1;
+        curr = resolvedScene.objects[curr].parentId;
+      }
+      return depth;
+    };
+    objKeys.forEach((oid, idx) => {
+      insertionOrderByObjId.set(oid, idx + computeDepth(oid) * 1000);
+    });
+
+    return { trackRankByObjId, insertionOrderByObjId };
+  }
+
+  private renderWorldPassIntoTarget(params: {
+    targetFbo: FramebufferBundle;
+    camera: CameraNode;
+    project: SlivieProject;
+    resolvedScene: EvaluatedSceneSnapshot;
+    assetStatuses: Record<string, AssetAvailabilityInfo>;
+    fboW: number;
+    fboH: number;
+    qualityScale: number;
+    effectBypass: boolean;
+    trackRankByObjId: Map<string, number>;
+    insertionOrderByObjId: Map<string, number>;
+  }): { rendered: string[]; culled: string[] } {
+    const {
+      targetFbo,
+      camera,
+      project,
+      resolvedScene,
+      assetStatuses,
+      fboW,
+      fboH,
+      qualityScale,
+      effectBypass,
+      trackRankByObjId,
+      insertionOrderByObjId,
+    } = params;
+
+    const gl = this.gl;
+    const canvasW = project.settings.width;
+    const canvasH = project.settings.height;
+    const resolvedObjects = resolvedScene.objects;
+    const activeObjectIds = resolvedScene.activeObjectIds;
+
+    // 1. Bind targetFbo & clear color + stencil
+    gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo.fbo);
+    gl.viewport(0, 0, fboW, fboH);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.STENCIL_TEST);
+    gl.disable(gl.BLEND);
+    gl.clearColor(0.05, 0.07, 0.11, 1.0);
+    gl.clearStencil(0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+
+    // 2. Background pass
+    this.renderBackgroundPass(project.settings.background);
+
+    // 3. Collect active world objects; group children ONLY under active clipping containers (clipContent === true)
+    //    so non-clipping parent/child hierarchies freely participate in global 3D Z-sorting and coplanar auto-flip.
+    const camMatrices = computeCameraMatrices(camera, canvasW, canvasH);
+    const clippedChildrenByParent = new Map<string, SceneObject[]>();
+    const topLevelWorldObjects: SceneObject[] = [];
+
+    const findNearestClippingAncestor = (obj: SceneObject): string | null => {
+      let curr = obj.parentId;
+      const seen = new Set<string>([obj.id]);
+      while (curr && resolvedObjects[curr] && !seen.has(curr)) {
+        seen.add(curr);
+        const p = resolvedObjects[curr];
+        if (
+          p.clipContent &&
+          activeObjectIds.has(p.id) &&
+          resolvedScene.effectiveSpaceByObjId[p.id] === 'world'
+        ) {
+          return p.id;
+        }
+        curr = p.parentId;
+      }
+      return null;
+    };
+
+    for (const obj of Object.values(resolvedObjects)) {
+      if (!activeObjectIds.has(obj.id)) continue;
+      if (resolvedScene.effectiveSpaceByObjId[obj.id] !== 'world') continue;
+
+      const clipParentId = findNearestClippingAncestor(obj);
+      if (clipParentId) {
+        const list = clippedChildrenByParent.get(clipParentId) ?? [];
+        list.push(obj);
+        clippedChildrenByParent.set(clipParentId, list);
+      } else {
+        topLevelWorldObjects.push(obj);
+      }
+    }
+
+    const rendered: string[] = [];
+    const culled: string[] = [];
+
+    gl.enable(gl.STENCIL_TEST);
+
+    const renderWorldCandidates = (
+      candidates: SceneObject[],
+      stencilLevel: number,
+    ): void => {
+      const sortedItems = resolveWorldDrawOrder({
+        candidates,
+        allObjects: resolvedObjects,
+        camera,
+        canvasWidth: canvasW,
+        canvasHeight: canvasH,
+        trackRankByObjId,
+        insertionOrderByObjId,
+      });
+
+      for (const item of sortedItems) {
+        const node = item.obj;
+        const mvpMat = mat4Multiply(camMatrices.viewProjMat, item.worldMat);
+        const viewModelMat = mat4Multiply(camMatrices.viewMat, item.worldMat);
+        const viewModelDirMat = mat4ExtractUpper3x3(viewModelMat);
+
+        const clippedChildren = clippedChildrenByParent.get(node.id);
+        const hasClippedChildren =
+          node.clipContent &&
+          clippedChildren !== undefined &&
+          clippedChildren.length > 0 &&
+          stencilLevel < 254;
+
+        // If viewing a clipping container from behind with autoFlipCoplanarOrder enabled,
+        // front-surface children draw first under the stencil mask, then container draws over them!
+        if (hasClippedChildren && item.coplanarFlipped) {
+          const frontSideChildren = clippedChildren.filter(
+            (c) => c.transform.z >= -1e-4,
+          );
+          const backSideChildren = clippedChildren.filter(
+            (c) => c.transform.z < -1e-4,
+          );
+
+          if (frontSideChildren.length > 0) {
+            this.writeStencilMask(
+              targetFbo,
+              node,
+              mvpMat,
+              stencilLevel,
+              'increment',
+            );
+            renderWorldCandidates(frontSideChildren, stencilLevel + 1);
+            this.writeStencilMask(
+              targetFbo,
+              node,
+              mvpMat,
+              stencilLevel + 1,
+              'decrement',
+            );
+          }
+
+          if (item.culled) {
+            culled.push(node.id);
+          } else {
+            this.renderSingleObject({
+              targetFbo,
+              obj: node,
+              mvpMat,
+              viewModelDirMat,
+              project,
+              assetStatuses,
+              fboW,
+              fboH,
+              qualityScale,
+              effectBypass,
+              stencilLevel,
+            });
+            rendered.push(node.id);
+          }
+
+          if (backSideChildren.length > 0) {
+            this.writeStencilMask(
+              targetFbo,
+              node,
+              mvpMat,
+              stencilLevel,
+              'increment',
+            );
+            renderWorldCandidates(backSideChildren, stencilLevel + 1);
+            this.writeStencilMask(
+              targetFbo,
+              node,
+              mvpMat,
+              stencilLevel + 1,
+              'decrement',
+            );
+          }
+          continue;
+        }
+
+        if (item.culled) {
+          culled.push(node.id);
+        } else {
+          this.renderSingleObject({
+            targetFbo,
+            obj: node,
+            mvpMat,
+            viewModelDirMat,
+            project,
+            assetStatuses,
+            fboW,
+            fboH,
+            qualityScale,
+            effectBypass,
+            stencilLevel,
+          });
+          rendered.push(node.id);
+        }
+
+        if (hasClippedChildren) {
+          this.writeStencilMask(
+            targetFbo,
+            node,
+            mvpMat,
+            stencilLevel,
+            'increment',
+          );
+          renderWorldCandidates(clippedChildren, stencilLevel + 1);
+          this.writeStencilMask(
+            targetFbo,
+            node,
+            mvpMat,
+            stencilLevel + 1,
+            'decrement',
+          );
+        }
+      }
+    };
+
+    renderWorldCandidates(topLevelWorldObjects, 0);
+    gl.disable(gl.STENCIL_TEST);
+
+    return { rendered, culled };
+  }
+
+  private renderHudPassIntoTarget(params: {
+    targetFbo: FramebufferBundle;
+    project: SlivieProject;
+    resolvedScene: EvaluatedSceneSnapshot;
+    assetStatuses: Record<string, AssetAvailabilityInfo>;
+    fboW: number;
+    fboH: number;
+    qualityScale: number;
+    effectBypass: boolean;
+    trackRankByObjId: Map<string, number>;
+  }): string[] {
+    const {
+      targetFbo,
+      project,
+      resolvedScene,
+      assetStatuses,
+      fboW,
+      fboH,
+      qualityScale,
+      effectBypass,
+      trackRankByObjId,
+    } = params;
+
+    const gl = this.gl;
+    const resolvedObjects = resolvedScene.objects;
+    const activeObjectIds = resolvedScene.activeObjectIds;
+
+    const hudObjects: SceneObject[] = [];
+    for (const obj of Object.values(resolvedObjects)) {
+      if (!activeObjectIds.has(obj.id)) continue;
+      if (resolvedScene.effectiveSpaceByObjId[obj.id] === 'hud') {
+        hudObjects.push(obj);
+      }
+    }
+    if (hudObjects.length === 0) return [];
+
+    const hudOrthoProj = mat4OrthoCanvas(
+      project.settings.width,
+      project.settings.height,
+    );
+    const identityView = mat4Identity();
+
+    const compareHudOrder = (a: SceneObject, b: SceneObject): number => {
+      const za = computeWorldZ(a.id, resolvedObjects);
+      const zb = computeWorldZ(b.id, resolvedObjects);
+      if (Math.abs(za - zb) > 1e-4) return za - zb;
+      const ra = trackRankByObjId.get(a.id) ?? 999;
+      const rb = trackRankByObjId.get(b.id) ?? 999;
+      return rb - ra;
+    };
+
+    const hudSet = new Set(hudObjects.map((o) => o.id));
+    const childrenByParent = new Map<string | null, SceneObject[]>();
+    for (const obj of hudObjects) {
+      const parentKey =
+        obj.parentId && hudSet.has(obj.parentId) ? obj.parentId : null;
+      const list = childrenByParent.get(parentKey) ?? [];
+      list.push(obj);
+      childrenByParent.set(parentKey, list);
+    }
+    for (const [, list] of childrenByParent) {
+      list.sort(compareHudOrder);
+    }
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo.fbo);
+    gl.viewport(0, 0, fboW, fboH);
+    gl.clearStencil(0);
+    gl.clear(gl.STENCIL_BUFFER_BIT);
+    gl.enable(gl.STENCIL_TEST);
+
+    const renderedIds: string[] = [];
+
+    const renderHudSubtree = (node: SceneObject, stencilLevel: number): void => {
+      const worldMat = computeWorldMat4(node.id, resolvedObjects);
+      const mvpMat = mat4Multiply(hudOrthoProj, worldMat);
+      const viewModelDirMat = mat4ExtractUpper3x3(
+        mat4Multiply(identityView, worldMat),
+      );
+
+      this.renderSingleObject({
+        targetFbo,
+        obj: node,
+        mvpMat,
+        viewModelDirMat,
+        project,
+        assetStatuses,
+        fboW,
+        fboH,
+        qualityScale,
+        effectBypass,
+        stencilLevel,
+      });
+      renderedIds.push(node.id);
+
+      const children = childrenByParent.get(node.id);
+      if (!children || children.length === 0) return;
+
+      if (node.clipContent && stencilLevel < 254) {
+        this.writeStencilMask(targetFbo, node, mvpMat, stencilLevel, 'increment');
+        for (const child of children) {
+          renderHudSubtree(child, stencilLevel + 1);
+        }
+        this.writeStencilMask(
+          targetFbo,
+          node,
+          mvpMat,
+          stencilLevel + 1,
+          'decrement',
+        );
+      } else {
+        for (const child of children) {
+          renderHudSubtree(child, stencilLevel);
+        }
+      }
+    };
+
+    const roots = childrenByParent.get(null) ?? [];
+    for (const root of roots) {
+      renderHudSubtree(root, 0);
+    }
+
+    gl.disable(gl.STENCIL_TEST);
+    return renderedIds;
+  }
+
+  private renderTransitionComposite(params: {
+    targetFbo: FramebufferBundle;
+    fromTex: WebGLTexture;
+    toTex: WebGLTexture;
+    transition: ActiveCameraTransition;
+    fboW: number;
+    fboH: number;
+  }): void {
+    const { targetFbo, fromTex, toTex, transition, fboW, fboH } = params;
+    const gl = this.gl;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo.fbo);
+    gl.viewport(0, 0, fboW, fboH);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.STENCIL_TEST);
+    gl.disable(gl.BLEND);
+    gl.clearStencil(0);
+    gl.clear(gl.STENCIL_BUFFER_BIT);
+
+    gl.useProgram(this.transitionProgram);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, fromTex);
+    gl.uniform1i(
+      gl.getUniformLocation(this.transitionProgram, 'u_fromTex'),
+      0,
+    );
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, toTex);
+    gl.uniform1i(gl.getUniformLocation(this.transitionProgram, 'u_toTex'), 1);
+
+    gl.uniform1i(
+      gl.getUniformLocation(this.transitionProgram, 'u_transitionType'),
+      mapTransitionTypeToShaderId(transition.type),
+    );
+    gl.uniform1f(
+      gl.getUniformLocation(this.transitionProgram, 'u_progress'),
+      transition.easedProgress,
+    );
+    gl.uniform1i(
+      gl.getUniformLocation(this.transitionProgram, 'u_direction'),
+      mapDirectionToShaderId(transition.direction),
+    );
+
+    gl.bindVertexArray(this.fsQuadVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.bindVertexArray(null);
+  }
+
+  private render3dSceneHelpers(params: {
+    targetFbo: FramebufferBundle;
+    observerCamera: CameraNode;
+    project: SlivieProject;
+    resolvedScene: EvaluatedSceneSnapshot;
+    selectedCameraId: string | null;
+    fboW: number;
+    fboH: number;
+  }): void {
+    const {
+      targetFbo,
+      observerCamera,
+      project,
+      resolvedScene,
+      selectedCameraId,
+      fboW,
+      fboH,
+    } = params;
+    const gl = this.gl;
+    const canvasW = project.settings.width;
+    const canvasH = project.settings.height;
+    const obsMatrices = computeCameraMatrices(observerCamera, canvasW, canvasH);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo.fbo);
+    gl.viewport(0, 0, fboW, fboH);
+    gl.disable(gl.STENCIL_TEST);
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(
+      gl.SRC_ALPHA,
+      gl.ONE_MINUS_SRC_ALPHA,
+      gl.ONE,
+      gl.ONE_MINUS_SRC_ALPHA,
+    );
+
+    gl.useProgram(this.lineProgram);
+    gl.uniformMatrix4fv(
+      gl.getUniformLocation(this.lineProgram, 'u_viewProjMat'),
+      false,
+      obsMatrices.viewProjMat,
+    );
+
+    const drawLines = (
+      verts: number[],
+      rgba: [number, number, number, number],
+    ): void => {
+      if (verts.length < 6) return;
+      gl.uniform4f(
+        gl.getUniformLocation(this.lineProgram, 'u_color'),
+        rgba[0],
+        rgba[1],
+        rgba[2],
+        rgba[3],
+      );
+      gl.bindVertexArray(this.lineVao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.lineVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW);
+      gl.drawArrays(gl.LINES, 0, verts.length / 3);
+      gl.bindVertexArray(null);
+    };
+
+    // 1. 3D Floor Reference Grid (XZ plane below the canvas at y = canvasH -> Y_gl = -canvasH)
+    const floorY = -canvasH;
+    const gridVerts: number[] = [];
+    const gridStep = 240;
+    const minX = -canvasW * 0.5;
+    const maxX = canvasW * 1.5;
+    const minZ = -1440;
+    const maxZ = 1440;
+    for (let x = minX; x <= maxX + 1; x += gridStep) {
+      gridVerts.push(x, floorY, minZ, x, floorY, maxZ);
+    }
+    for (let z = minZ; z <= maxZ + 1; z += gridStep) {
+      gridVerts.push(minX, floorY, z, maxX, floorY, z);
+    }
+    drawLines(gridVerts, [0.58, 0.68, 0.85, 0.22]);
+
+    // 2. Canvas Boundary Frame at Z = 0
+    const frameVerts = [
+      0, 0, 0, canvasW, 0, 0,
+      canvasW, 0, 0, canvasW, -canvasH, 0,
+      canvasW, -canvasH, 0, 0, -canvasH, 0,
+      0, -canvasH, 0, 0, 0, 0,
+    ];
+    drawLines(frameVerts, [0.22, 0.74, 0.97, 0.85]);
+
+    // 3. World Origin Axes at Canvas Center (X = Red, Y = Green, +Z Front Normal = Blue)
+    const cx = canvasW * 0.5;
+    const cy = -canvasH * 0.5;
+    const axisLen = 220;
+    drawLines([cx, cy, 0, cx + axisLen, cy, 0], [0.95, 0.28, 0.28, 0.92]);
+    drawLines([cx, cy, 0, cx, cy + axisLen, 0], [0.22, 0.85, 0.45, 0.92]);
+    drawLines([cx, cy, 0, cx, cy, axisLen], [0.25, 0.55, 1.0, 0.95]);
+
+    // 4. All Camera Frustums (SPEC.md §4.5)
+    const activeCamId = resolvedScene.cameraEvaluation.activeCameraId;
+    for (const cam of Object.values(project.cameras)) {
+      const frustumVerts = buildCameraFrustumLineSegments(
+        cam,
+        canvasW,
+        canvasH,
+        1050,
+      );
+      const isSelected = selectedCameraId === cam.id;
+      const isActive = activeCamId === cam.id;
+      const color: [number, number, number, number] = isSelected
+        ? [0.98, 0.75, 0.14, 0.98]
+        : isActive
+          ? [0.22, 0.78, 0.98, 0.95]
+          : [0.68, 0.55, 0.98, 0.72];
+      drawLines(frustumVerts, color);
+    }
+
+    // 5. Spatial 3D Flight Path & Live Interpolated Camera Frustum (if active)
+    const trans = resolvedScene.cameraEvaluation.transition;
+    if (trans && trans.type === 'spatial3d') {
+      const pFrom = canvasToWorldGl(
+        trans.fromCamera.x,
+        trans.fromCamera.y,
+        trans.fromCamera.z,
+      );
+      const pTo = canvasToWorldGl(
+        trans.toCamera.x,
+        trans.toCamera.y,
+        trans.toCamera.z,
+      );
+      drawLines(
+        [pFrom.x, pFrom.y, pFrom.z, pTo.x, pTo.y, pTo.z],
+        [0.2, 0.88, 0.62, 0.9],
+      );
+      const liveFrustum = buildCameraFrustumLineSegments(
+        resolvedScene.cameraEvaluation.resolvedCamera,
+        canvasW,
+        canvasH,
+        1050,
+      );
+      drawLines(liveFrustum, [0.2, 0.92, 0.65, 0.98]);
+    }
+  }
+
   private renderBackgroundPass(fill: FillSpec): void {
     const gl = this.gl;
     gl.useProgram(this.bgProgram);
@@ -419,19 +1127,19 @@ export class WebGL2Compositor {
   }
 
   private runBackdropBlurPass(
+    sourceFbo: FramebufferBundle,
     blurRadiusPx: number,
     qualityScale: number,
     fboW: number,
     fboH: number,
   ): WebGLTexture {
     const gl = this.gl;
-    const accum = this.accumFbo!;
     const snap = this.snapshotFbo!;
     const ping = this.blurPingFbo!;
     const pong = this.blurPongFbo!;
 
     // Fast hardware copy of current accumulated scene (including lower glass layers!)
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, accum.fbo);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, sourceFbo.fbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, snap.fbo);
     gl.blitFramebuffer(
       0,
@@ -451,7 +1159,6 @@ export class WebGL2Compositor {
       return snap.colorTex;
     }
 
-    // Dual-Kawase style progressive multi-pass Ping-Pong blur
     gl.disable(gl.STENCIL_TEST);
     gl.disable(gl.BLEND);
     gl.useProgram(this.blurProgram);
@@ -464,7 +1171,6 @@ export class WebGL2Compositor {
     gl.uniform1i(locTex, 0);
     gl.uniform2f(locTexel, 1 / fboW, 1 / fboH);
 
-    // Choose iteration count (2..8 passes) based on requested radius
     const passes = Math.min(8, Math.max(2, Math.ceil(effectiveBlur / 5)));
     const baseStep = effectiveBlur / passes;
 
@@ -489,8 +1195,10 @@ export class WebGL2Compositor {
   }
 
   private renderSingleObject(params: {
+    targetFbo: FramebufferBundle;
     obj: SceneObject;
-    worldMat: Mat2D;
+    mvpMat: Mat4;
+    viewModelDirMat: Float32Array;
     project: SlivieProject;
     assetStatuses: Record<string, AssetAvailabilityInfo>;
     fboW: number;
@@ -500,8 +1208,10 @@ export class WebGL2Compositor {
     stencilLevel: number;
   }): void {
     const {
+      targetFbo,
       obj,
-      worldMat,
+      mvpMat,
+      viewModelDirMat,
       project,
       assetStatuses,
       fboW,
@@ -514,9 +1224,11 @@ export class WebGL2Compositor {
     const glass = obj.material.glass;
     const useGlassShader = glass.enabled && !effectBypass;
 
-    let backdropTex: WebGLTexture = this.textureCache.getPlaceholderWhiteTexture();
+    let backdropTex: WebGLTexture =
+      this.textureCache.getPlaceholderWhiteTexture();
     if (useGlassShader) {
       backdropTex = this.runBackdropBlurPass(
+        targetFbo,
         glass.backdropBlur,
         qualityScale,
         fboW,
@@ -524,8 +1236,7 @@ export class WebGL2Compositor {
       );
     }
 
-    // Bind back to accumFbo for drawing the object
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.accumFbo!.fbo);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo.fbo);
     gl.viewport(0, 0, fboW, fboH);
 
     gl.enable(gl.STENCIL_TEST);
@@ -541,7 +1252,7 @@ export class WebGL2Compositor {
     );
 
     gl.useProgram(this.objProgram);
-    this.uploadObjectGeometryUniforms(obj, worldMat, project, false);
+    this.uploadObjectGeometryUniforms(obj, mvpMat, viewModelDirMat, false);
     this.uploadObjectMaterialUniforms(
       obj,
       project,
@@ -558,14 +1269,14 @@ export class WebGL2Compositor {
   }
 
   private writeStencilMask(
+    targetFbo: FramebufferBundle,
     obj: SceneObject,
-    worldMat: Mat2D,
-    project: SlivieProject,
+    mvpMat: Mat4,
     expectedLevel: number,
     mode: 'increment' | 'decrement',
   ): void {
     const gl = this.gl;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.accumFbo!.fbo);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo.fbo);
     gl.disable(gl.BLEND);
     gl.colorMask(false, false, false, false);
     gl.stencilFunc(gl.EQUAL, expectedLevel, 0xff);
@@ -576,7 +1287,12 @@ export class WebGL2Compositor {
     );
 
     gl.useProgram(this.objProgram);
-    this.uploadObjectGeometryUniforms(obj, worldMat, project, true);
+    this.uploadObjectGeometryUniforms(
+      obj,
+      mvpMat,
+      new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),
+      true,
+    );
 
     gl.bindVertexArray(this.unitQuadVao);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
@@ -588,34 +1304,28 @@ export class WebGL2Compositor {
 
   private uploadObjectGeometryUniforms(
     obj: SceneObject,
-    worldMat: Mat2D,
-    project: SlivieProject,
+    mvpMat: Mat4,
+    viewModelDirMat: Float32Array,
     stencilMaskOnly: boolean,
   ): void {
     const gl = this.gl;
     const p = this.objProgram;
 
     const strokePad = obj.material.stroke.enabled
-      ? obj.material.stroke.width + 4
-      : 4;
+      ? obj.material.stroke.width + 6
+      : 6;
 
-    gl.uniform2f(
-      gl.getUniformLocation(p, 'u_canvasSize'),
-      project.settings.width,
-      project.settings.height,
-    );
     gl.uniform2f(
       gl.getUniformLocation(p, 'u_objSize'),
       obj.transform.width,
       obj.transform.height,
     );
     gl.uniform1f(gl.getUniformLocation(p, 'u_padPx'), strokePad);
-    gl.uniform2f(gl.getUniformLocation(p, 'u_matCol0'), worldMat.a, worldMat.b);
-    gl.uniform2f(gl.getUniformLocation(p, 'u_matCol1'), worldMat.c, worldMat.d);
-    gl.uniform2f(
-      gl.getUniformLocation(p, 'u_matTrans'),
-      worldMat.tx,
-      worldMat.ty,
+    gl.uniformMatrix4fv(gl.getUniformLocation(p, 'u_mvpMat'), false, mvpMat);
+    gl.uniformMatrix3fv(
+      gl.getUniformLocation(p, 'u_viewModelDirMat'),
+      false,
+      viewModelDirMat,
     );
     gl.uniform1i(
       gl.getUniformLocation(p, 'u_stencilMaskOnly'),
@@ -629,8 +1339,7 @@ export class WebGL2Compositor {
 
     if (obj.type === 'shape') {
       shapeKind = mapPrimitiveToShaderKind(obj.primitive);
-      cornerRadius =
-        obj.primitive === 'rect' ? 0 : obj.cornerRadius;
+      cornerRadius = obj.primitive === 'rect' ? 0 : obj.cornerRadius;
       polySides = obj.sides ?? 6;
       starInner = obj.innerRadius ?? 0.46;
     } else if (obj.type === 'container') {
@@ -704,7 +1413,6 @@ export class WebGL2Compositor {
       gl.uniform1i(gl.getUniformLocation(p, 'u_imageTex'), 1);
     }
 
-    // Stroke
     const stroke = obj.material.stroke;
     const strokeRgba = hexToRgbaTuple(stroke.color, 1);
     gl.uniform1i(
@@ -720,7 +1428,6 @@ export class WebGL2Compositor {
     );
     gl.uniform1f(gl.getUniformLocation(p, 'u_strokeWidth'), stroke.width);
 
-    // Liquid Glass uniforms
     const glass = obj.material.glass;
     gl.uniform1i(
       gl.getUniformLocation(p, 'u_glassEnabled'),
@@ -896,6 +1603,10 @@ export class WebGL2Compositor {
     this.destroyFboBundle(this.snapshotFbo);
     this.destroyFboBundle(this.blurPingFbo);
     this.destroyFboBundle(this.blurPongFbo);
+    this.destroyFboBundle(this.transitionFromFbo);
+    this.destroyFboBundle(this.transitionToFbo);
+    this.transitionFromFbo = null;
+    this.transitionToFbo = null;
 
     this.accumFbo = this.createFboBundle(width, height, true);
     this.snapshotFbo = this.createFboBundle(width, height, false);
@@ -906,6 +1617,21 @@ export class WebGL2Compositor {
     this.lastFboHeight = height;
   }
 
+  private ensureTransitionFramebuffers(width: number, height: number): void {
+    if (
+      this.transitionFromFbo &&
+      this.transitionToFbo &&
+      this.transitionFromFbo.width === width &&
+      this.transitionFromFbo.height === height
+    ) {
+      return;
+    }
+    this.destroyFboBundle(this.transitionFromFbo);
+    this.destroyFboBundle(this.transitionToFbo);
+    this.transitionFromFbo = this.createFboBundle(width, height, true);
+    this.transitionToFbo = this.createFboBundle(width, height, true);
+  }
+
   dispose(): void {
     const gl = this.gl;
     this.textureCache.dispose();
@@ -913,13 +1639,19 @@ export class WebGL2Compositor {
     this.destroyFboBundle(this.snapshotFbo);
     this.destroyFboBundle(this.blurPingFbo);
     this.destroyFboBundle(this.blurPongFbo);
+    this.destroyFboBundle(this.transitionFromFbo);
+    this.destroyFboBundle(this.transitionToFbo);
 
     gl.deleteProgram(this.bgProgram);
     gl.deleteProgram(this.blurProgram);
     gl.deleteProgram(this.objProgram);
+    gl.deleteProgram(this.transitionProgram);
+    gl.deleteProgram(this.lineProgram);
     gl.deleteVertexArray(this.fsQuadVao);
     gl.deleteBuffer(this.fsQuadVbo);
     gl.deleteVertexArray(this.unitQuadVao);
     gl.deleteBuffer(this.unitQuadVbo);
+    gl.deleteVertexArray(this.lineVao);
+    gl.deleteBuffer(this.lineVbo);
   }
 }

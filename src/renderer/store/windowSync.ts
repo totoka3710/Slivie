@@ -4,11 +4,13 @@ import {
   PreviewQuality,
   ThemeMode,
   useUIStore,
+  ViewportMode,
 } from './uiStore';
 import {
   AssetAvailabilityInfo,
   ProjectSourceFormat,
 } from '@shared/ipc/channels';
+import { FreeViewCameraState } from '@shared/math/math3d';
 import { MaterialPreset, SlivieProject } from '@shared/schema/project';
 import {
   DynamicReleaseSnapshot,
@@ -36,9 +38,14 @@ type SyncMessage =
       type: 'UI_SYNC';
       senderId: string;
       theme: ThemeMode;
+      gizmo3dEnabled: boolean;
+      viewportMode: ViewportMode;
+      freeViewCamera: FreeViewCameraState;
+      freeViewShowHud: boolean;
       selectedObjectIds: string[];
       selectedClipIds: string[];
       selectedActionPointId: string | null;
+      selectedCameraId: string | null;
       inspectorFocus: InspectorFocus;
       expandedClipId: string | null;
       apSnapAutoKeyframe: boolean;
@@ -118,9 +125,14 @@ export function initMultiWindowSync(isMainWindow: boolean): () => void {
       type: 'UI_SYNC',
       senderId: instanceId,
       theme: uState.theme,
+      gizmo3dEnabled: uState.gizmo3dEnabled,
+      viewportMode: uState.viewportMode,
+      freeViewCamera: uState.freeViewCamera,
+      freeViewShowHud: uState.freeViewShowHud,
       selectedObjectIds: uState.selectedObjectIds,
       selectedClipIds: uState.selectedClipIds,
       selectedActionPointId: uState.selectedActionPointId,
+      selectedCameraId: uState.selectedCameraId,
       inspectorFocus: uState.inspectorFocus,
       expandedClipId: uState.expandedClipId,
       apSnapAutoKeyframe: uState.apSnapAutoKeyframe,
@@ -206,9 +218,14 @@ export function initMultiWindowSync(isMainWindow: boolean): () => void {
     if (applyingRemote) return;
     if (
       state.theme !== prev.theme ||
+      state.gizmo3dEnabled !== prev.gizmo3dEnabled ||
+      state.viewportMode !== prev.viewportMode ||
+      state.freeViewCamera !== prev.freeViewCamera ||
+      state.freeViewShowHud !== prev.freeViewShowHud ||
       state.selectedObjectIds !== prev.selectedObjectIds ||
       state.selectedClipIds !== prev.selectedClipIds ||
       state.selectedActionPointId !== prev.selectedActionPointId ||
+      state.selectedCameraId !== prev.selectedCameraId ||
       state.inspectorFocus !== prev.inspectorFocus ||
       state.expandedClipId !== prev.expandedClipId ||
       state.apSnapAutoKeyframe !== prev.apSnapAutoKeyframe ||

@@ -61,7 +61,7 @@ export interface TimelinePaneProps {
   isFloatingWindow?: boolean;
 }
 
-const TRACK_HEADER_WIDTH = 282;
+const TRACK_HEADER_WIDTH = 326;
 const RULER_HEIGHT = 28;
 const TRACK_ROW_HEIGHT = 36;
 
@@ -1044,6 +1044,39 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                       ))}
                     </select>
                   )}
+
+                  <select
+                    className="slv-select"
+                    value={track.spaceOverride}
+                    onChange={(e) =>
+                      useProjectStore.getState().updateTrack(track.id, {
+                        spaceOverride: e.target.value as
+                          | 'inherit'
+                          | 'world'
+                          | 'hud',
+                      })
+                    }
+                    title="Track Space Override (Inherit / World 3D / HUD Screen-Fixed)"
+                    style={{
+                      height: 19,
+                      width: 46,
+                      fontSize: 9.5,
+                      padding: '0 2px',
+                      borderColor:
+                        track.spaceOverride === 'hud'
+                          ? '#22c55e'
+                          : 'var(--border-subtle)',
+                      color:
+                        track.spaceOverride === 'hud'
+                          ? '#4ade80'
+                          : 'var(--text-secondary)',
+                    }}
+                    data-testid={`select-track-space-${track.id}`}
+                  >
+                    <option value="inherit">Auto</option>
+                    <option value="world">3D</option>
+                    <option value="hud">HUD</option>
+                  </select>
 
                   <button
                     className="slv-btn slv-btn-icon"

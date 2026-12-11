@@ -6,12 +6,14 @@ const PANE_TITLES: Record<DetachablePaneId, string> = {
   left: 'Slivie — Assets & Outliner',
   inspector: 'Slivie — Inspector',
   timeline: 'Slivie — Timeline',
+  'viewport-free': 'Slivie — Free 3D View (Dual Viewport)',
 };
 
 const PANE_SIZES: Record<DetachablePaneId, { width: number; height: number }> = {
   left: { width: 340, height: 680 },
   inspector: { width: 380, height: 740 },
   timeline: { width: 960, height: 340 },
+  'viewport-free': { width: 920, height: 600 },
 };
 
 export class WindowManager {

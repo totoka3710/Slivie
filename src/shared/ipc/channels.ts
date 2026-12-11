@@ -1,6 +1,6 @@
 import { AssetRecord, MaterialPreset, SlivieProject } from '../schema/project';
 
-export type DetachablePaneId = 'left' | 'inspector' | 'timeline';
+export type DetachablePaneId = 'left' | 'inspector' | 'timeline' | 'viewport-free';
 
 export type ProjectSourceFormat = 'unsaved' | 'slv' | 'slvz';
 

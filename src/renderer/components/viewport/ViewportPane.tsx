@@ -1,5 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Diamond, FastForward } from 'lucide-react';
+import {
+  Diamond,
+  ExternalLink,
+  FastForward,
+  Minimize2,
+  Video,
+} from 'lucide-react';
 import { WebGL2Compositor } from '@renderer/engine/webgl/Compositor';
 import {
   EvaluatedSceneSnapshot,
@@ -16,7 +22,21 @@ import {
   invertMat2D,
   transformPoint2D,
 } from '@shared/math/geometry';
+import {
+  computeCameraMatrices,
+  computeWorldMat4,
+  extractObjectWorldPose,
+  hitTestObject3DRay,
+  intersectRayWithPlane,
+  mat4OrthoCanvas,
+  projectWorldGlPointToCanvas,
+  resolveWorldDrawOrder,
+  unprojectCanvasPointToRay,
+  worldGlToCanvas,
+} from '@shared/math/math3d';
 import { BUILTIN_MATERIAL_PRESETS } from '@shared/schema/presets';
+import { Gizmo3DOverlay } from './Gizmo3DOverlay';
+import { FreeViewViewport } from './FreeViewViewport';
 
 interface ContextMenuState {
   x: number;
@@ -34,6 +54,8 @@ export const ViewportPane: React.FC = () => {
 
   const activeTool = useUIStore((s) => s.activeTool);
   const gizmo3dEnabled = useUIStore((s) => s.gizmo3dEnabled);
+  const viewportMode = useUIStore((s) => s.viewportMode);
+  const detachedPanes = useUIStore((s) => s.detachedPanes);
   const previewQuality = useUIStore((s) => s.previewQuality);
   const effectBypass = useUIStore((s) => s.effectBypass);
   const selectedObjectIds = useUIStore((s) => s.selectedObjectIds);
@@ -56,6 +78,14 @@ export const ViewportPane: React.FC = () => {
   const compositorRef = useRef<WebGL2Compositor | null>(null);
   const latestEvaluatedRef = useRef<EvaluatedSceneSnapshot | null>(null);
 
+  const [dualSplitRatio, setDualSplitRatio] = useState(0.5);
+  const [draggingDualSplit, setDraggingDualSplit] = useState(false);
+
+  const isFreeWindowDetached = detachedPanes.includes('viewport-free');
+  const showCameraView = viewportMode === 'camera' || viewportMode === 'dual';
+  const showDockedFreeView =
+    viewportMode === 'free' || (viewportMode === 'dual' && !isFreeWindowDetached);
+
   const evaluatedScene = useMemo(
     () =>
       evaluateProjectAtState(project, {
@@ -77,6 +107,25 @@ export const ViewportPane: React.FC = () => {
     ],
   );
   latestEvaluatedRef.current = evaluatedScene;
+
+  const activeCameraMatrices = useMemo(
+    () =>
+      computeCameraMatrices(
+        evaluatedScene.cameraEvaluation.resolvedCamera,
+        project.settings.width,
+        project.settings.height,
+      ),
+    [
+      evaluatedScene.cameraEvaluation.resolvedCamera,
+      project.settings.width,
+      project.settings.height,
+    ],
+  );
+
+  const hudOrthoMat = useMemo(
+    () => mat4OrthoCanvas(project.settings.width, project.settings.height),
+    [project.settings.width, project.settings.height],
+  );
 
   const snappedAp = useMemo(
     () =>
@@ -113,11 +162,18 @@ export const ViewportPane: React.FC = () => {
   const usableW = Math.max(100, stageSize.width - rulerOffset);
   const usableH = Math.max(100, stageSize.height - rulerOffset);
 
-  // Canvas top-left position inside usable stage area
   const canvasScreenLeft =
     rulerOffset + (usableW - project.settings.width * zoom) * 0.5 + panX;
   const canvasScreenTop =
     rulerOffset + (usableH - project.settings.height * zoom) * 0.5 + panY;
+
+  const canvasToScreen = useCallback(
+    (canvasX: number, canvasY: number): { x: number; y: number } => ({
+      x: canvasScreenLeft + canvasX * zoom,
+      y: canvasScreenTop + canvasY * zoom,
+    }),
+    [canvasScreenLeft, canvasScreenTop, zoom],
+  );
 
   const clientToCanvas = useCallback(
     (clientX: number, clientY: number): { x: number; y: number } => {
@@ -133,8 +189,9 @@ export const ViewportPane: React.FC = () => {
     [canvasScreenLeft, canvasScreenTop, zoom],
   );
 
-  // Observe stage resize
+  // Observe camera stage resize
   useEffect(() => {
+    if (!showCameraView) return;
     const el = stageRef.current;
     if (!el) return;
     const ro = new ResizeObserver((entries) => {
@@ -147,11 +204,12 @@ export const ViewportPane: React.FC = () => {
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [showCameraView]);
 
-  // Fit canvas to viewport on initial mount and whenever fitTrigger increments
+  // Fit canvas to viewport on mount, mode change, and fitTrigger
   useEffect(() => {
-    const pad = 48;
+    if (!showCameraView) return;
+    const pad = 40;
     const availW = Math.max(120, usableW - pad);
     const availH = Math.max(120, usableH - pad);
     const fitZoom = Math.min(
@@ -165,34 +223,15 @@ export const ViewportPane: React.FC = () => {
       panY: 0,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fitTrigger, usableW > 100]);
+  }, [fitTrigger, usableW > 100, viewportMode, isFreeWindowDetached]);
 
-  // Initialize WebGL2 Compositor & expose test pixel reader hook
+  // Always expose evaluation, audio, viewport diagnostics & import helpers on test hooks
   useEffect(() => {
-    const canvas = glCanvasRef.current;
-    if (!canvas) return;
-    const comp = new WebGL2Compositor(canvas, () => {
-      setAsyncTexTick((n) => n + 1);
-    });
-    compositorRef.current = comp;
-
+    const existing = window.__SLIVIE_TEST_HOOKS__;
     window.__SLIVIE_TEST_HOOKS__ = {
-      readCompositorPixels: () => {
-        if (!compositorRef.current) return null;
-        const res = compositorRef.current.getInternalResolution();
-        const p = useProjectStore.getState().project;
-        const centerRgba = compositorRef.current.readPixelAtCanvasCoord(
-          p.settings.width * 0.5,
-          p.settings.height * 0.5,
-        );
-        return {
-          width: res.width,
-          height: res.height,
-          centerRgba,
-          readPixelAtCanvasCoord: (cx: number, cy: number) =>
-            compositorRef.current!.readPixelAtCanvasCoord(cx, cy),
-        };
-      },
+      readCompositorPixels:
+        existing?.readCompositorPixels ?? (() => null),
+      readFreeViewPixels: existing?.readFreeViewPixels,
       getEvaluatedScene: () => {
         const snap = latestEvaluatedRef.current;
         if (!snap) return null;
@@ -200,7 +239,18 @@ export const ViewportPane: React.FC = () => {
           timelineTime: snap.timelineTime,
           activeObjectIds: Array.from(snap.activeObjectIds),
           activeCameraId: snap.activeCameraId,
+          cameraEvaluation: snap.cameraEvaluation,
+          effectiveSpaceByObjId: snap.effectiveSpaceByObjId,
           objects: snap.objects,
+        };
+      },
+      getViewportDiagnostics: () => {
+        const u = useUIStore.getState();
+        return {
+          viewportMode: u.viewportMode,
+          gizmo3dEnabled: u.gizmo3dEnabled,
+          freeViewCamera: u.freeViewCamera,
+          detachedPanes: u.detachedPanes,
         };
       },
       getAudioDiagnostics: () => sharedWebAudioEngine.getDiagnostics(),
@@ -215,17 +265,49 @@ export const ViewportPane: React.FC = () => {
         return pState.registerImportedAssets(res.assets, true);
       },
     };
+  }, []);
+
+  // Initialize Camera View WebGL2 Compositor whenever Camera View is mounted
+  useEffect(() => {
+    if (!showCameraView) return;
+    const canvas = glCanvasRef.current;
+    if (!canvas) return;
+    const comp = new WebGL2Compositor(canvas, () => {
+      setAsyncTexTick((n) => n + 1);
+    });
+    compositorRef.current = comp;
+
+    const readCamPixels = () => {
+      if (!compositorRef.current) return null;
+      const res = compositorRef.current.getInternalResolution();
+      const p = useProjectStore.getState().project;
+      const centerRgba = compositorRef.current.readPixelAtCanvasCoord(
+        p.settings.width * 0.5,
+        p.settings.height * 0.5,
+      );
+      return {
+        width: res.width,
+        height: res.height,
+        centerRgba,
+        readPixelAtCanvasCoord: (cx: number, cy: number) =>
+          compositorRef.current!.readPixelAtCanvasCoord(cx, cy),
+        stats: compositorRef.current.getLastDrawStats(),
+      };
+    };
+
+    if (window.__SLIVIE_TEST_HOOKS__) {
+      window.__SLIVIE_TEST_HOOKS__.readCompositorPixels = readCamPixels;
+    }
 
     return () => {
-      delete window.__SLIVIE_TEST_HOOKS__;
       comp.dispose();
       compositorRef.current = null;
     };
-  }, []);
+  }, [showCameraView]);
 
-  // Render WebGL2 frame whenever state or evaluated animation snapshot updates
+  // Render WebGL2 Camera View frame whenever project or evaluated scene updates
   useEffect(() => {
-    if (!compositorRef.current) return;
+    if (!showCameraView || !compositorRef.current) return;
     compositorRef.current.renderFrame({
       project,
       evaluatedScene,
@@ -233,8 +315,10 @@ export const ViewportPane: React.FC = () => {
       currentTime,
       previewQuality,
       effectBypass,
+      renderHud: true,
     });
   }, [
+    showCameraView,
     project,
     evaluatedScene,
     assetStatuses,
@@ -244,7 +328,6 @@ export const ViewportPane: React.FC = () => {
     asyncTexTick,
   ]);
 
-  // Wheel handler: Ctrl+Wheel = Zoom, Shift+Wheel = Horizontal Pan, Wheel = Vertical Pan
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>): void => {
     e.preventDefault();
     if (e.ctrlKey || e.metaKey) {
@@ -265,7 +348,7 @@ export const ViewportPane: React.FC = () => {
     });
   };
 
-  // Hit test front-to-back matching draw priority against live evaluated scene
+  // Front-to-back hit test matching 3D camera draw priority (HUD first, then World in reverse resolved 3D draw order)
   const pickTopObjectAt = (canvasX: number, canvasY: number): string | null => {
     const trackOrderMap = new Map<string, number>();
     project.tracks.forEach((t, idx) => trackOrderMap.set(t.id, idx));
@@ -281,28 +364,73 @@ export const ViewportPane: React.FC = () => {
       }
     }
 
-    const candidates = Object.values(evaluatedScene.objects)
-      .filter(
-        (o) =>
-          evaluatedScene.activeObjectIds.has(o.id) && !project.objects[o.id]?.locked,
-      )
+    const activeUnlocked = Object.values(evaluatedScene.objects).filter(
+      (o) =>
+        evaluatedScene.activeObjectIds.has(o.id) &&
+        !project.objects[o.id]?.locked,
+    );
+
+    // 1. HUD objects are always drawn on top in fixed screen space
+    const hudCandidates = activeUnlocked
+      .filter((o) => evaluatedScene.effectiveSpaceByObjId[o.id] === 'hud')
       .sort((a, b) => {
         const ta = clipTrackByObj.get(a.id) ?? 999;
         const tb = clipTrackByObj.get(b.id) ?? 999;
-        return ta - tb; // Foreground track (smaller index) tested first
+        return ta - tb;
       });
 
-    for (const obj of candidates) {
+    for (const obj of hudCandidates) {
       if (
         hitTestObjectAtCanvasPoint(obj, evaluatedScene.objects, canvasX, canvasY)
       ) {
         return obj.id;
       }
     }
+
+    // 2. World objects tested with 3D ray picking in reverse draw order (respecting coplanar flip & culling)
+    const worldCandidates = activeUnlocked.filter(
+      (o) => evaluatedScene.effectiveSpaceByObjId[o.id] === 'world',
+    );
+    const insertionOrder = new Map<string, number>();
+    Object.keys(evaluatedScene.objects).forEach((id, idx) =>
+      insertionOrder.set(id, idx),
+    );
+    const sortedWorld = resolveWorldDrawOrder({
+      candidates: worldCandidates,
+      allObjects: evaluatedScene.objects,
+      camera: evaluatedScene.cameraEvaluation.resolvedCamera,
+      canvasWidth: project.settings.width,
+      canvasHeight: project.settings.height,
+      trackRankByObjId: clipTrackByObj,
+      insertionOrderByObjId: insertionOrder,
+    });
+
+    const ray = unprojectCanvasPointToRay(
+      canvasX,
+      canvasY,
+      project.settings.width,
+      project.settings.height,
+      activeCameraMatrices.invViewProjMat,
+    );
+
+    for (let i = sortedWorld.length - 1; i >= 0; i--) {
+      const item = sortedWorld[i];
+      if (item.culled) continue;
+      const res = hitTestObject3DRay(
+        item.obj,
+        item.worldMat,
+        ray,
+        activeCameraMatrices.position,
+      );
+      if (res.hit) {
+        return item.obj.id;
+      }
+    }
+
     return null;
   };
 
-  // Dragging object on XY plane (with Smart Snapping, Alt snap bypass, and AP Snap Auto-Keyframing)
+  // Dragging object on its locked XY plane (Z stays strictly locked during normal 2D drag per SPEC.md §4.1)
   const startObjectDrag = (
     e: React.PointerEvent<HTMLElement>,
     objectId: string,
@@ -311,18 +439,53 @@ export const ViewportPane: React.FC = () => {
     const evalObj = evaluatedScene.objects[objectId];
     if (!baseObj || !evalObj || baseObj.locked) return;
 
-    const startCanvas = clientToCanvas(e.clientX, e.clientY);
-    const startWorld = computeWorldMat2D(objectId, evaluatedScene.objects);
-    const startWorldCenterX = startWorld.tx;
-    const startWorldCenterY = startWorld.ty;
+    const isHudObj = evaluatedScene.effectiveSpaceByObjId[objectId] === 'hud';
+    const startWorldMat4 = computeWorldMat4(objectId, evaluatedScene.objects);
+    const startPose3D = extractObjectWorldPose(startWorldMat4);
+    const lockedPlaneZ = startPose3D.center.z;
+
+    const projectClientToLockedPlane = (
+      clientX: number,
+      clientY: number,
+    ): { x: number; y: number } => {
+      const pt = clientToCanvas(clientX, clientY);
+      if (isHudObj) return pt;
+      const ray = unprojectCanvasPointToRay(
+        pt.x,
+        pt.y,
+        project.settings.width,
+        project.settings.height,
+        activeCameraMatrices.invViewProjMat,
+      );
+      const hit = intersectRayWithPlane(
+        ray,
+        { x: 0, y: 0, z: lockedPlaneZ },
+        { x: 0, y: 0, z: 1 },
+      );
+      if (hit.hit) {
+        const canvasPt = worldGlToCanvas(hit.point);
+        if (
+          Math.abs(canvasPt.x) < 50000 &&
+          Math.abs(canvasPt.y) < 50000
+        ) {
+          return { x: canvasPt.x, y: canvasPt.y };
+        }
+      }
+      return pt;
+    };
+
+    const startPlanePt = projectClientToLockedPlane(e.clientX, e.clientY);
+    const startWorldCenterCanvas = worldGlToCanvas(startPose3D.center);
     const txKey = `drag_xy_${objectId}_${Date.now()}`;
 
     useProjectStore.getState().beginTransaction(txKey);
 
     const onMove = (ev: PointerEvent): void => {
-      const currCanvas = clientToCanvas(ev.clientX, ev.clientY);
-      const rawWorldX = startWorldCenterX + (currCanvas.x - startCanvas.x);
-      const rawWorldY = startWorldCenterY + (currCanvas.y - startCanvas.y);
+      const currPlanePt = projectClientToLockedPlane(ev.clientX, ev.clientY);
+      const rawWorldX =
+        startWorldCenterCanvas.x + (currPlanePt.x - startPlanePt.x);
+      const rawWorldY =
+        startWorldCenterCanvas.y + (currPlanePt.y - startPlanePt.y);
 
       const pState = useProjectStore.getState();
       const uState = useUIStore.getState();
@@ -347,7 +510,7 @@ export const ViewportPane: React.FC = () => {
         showGrid: pState.project.settings.showGrid,
         gridSize: pState.project.settings.gridSize,
         thresholdPx: 8 / zoom,
-        disableSnap: ev.altKey, // SPEC §2.2: Alt temporarily disables snapping
+        disableSnap: ev.altKey,
       });
 
       uState.setActiveSnapGuides(snap.activeGuides);
@@ -368,6 +531,7 @@ export const ViewportPane: React.FC = () => {
         localY = localPt.y;
       }
 
+      // Notice: Only X and Y are updated — Z remains strictly locked during normal 2D drag!
       const res = pState.applyTransformAtPlayhead(
         objectId,
         {
@@ -404,7 +568,6 @@ export const ViewportPane: React.FC = () => {
   ): void => {
     setContextMenu(null);
 
-    // Middle mouse button or Hand tool -> pan viewport
     if (e.button === 1 || (e.button === 0 && activeTool === 'hand')) {
       e.preventDefault();
       const startX = e.clientX;
@@ -456,7 +619,6 @@ export const ViewportPane: React.FC = () => {
     });
   };
 
-  // Drag from Ruler to create user Guide line
   const startCreateGuideFromRuler = (
     e: React.PointerEvent<HTMLDivElement>,
     orientation: 'horizontal' | 'vertical',
@@ -587,436 +749,521 @@ export const ViewportPane: React.FC = () => {
     window.addEventListener('pointerup', onUp);
   };
 
-  // 3D Gizmo drag (Z depth or Rx/Ry tilt) per SPEC.md §4.1
-  const start3dAxisDrag = (
-    e: React.PointerEvent<HTMLDivElement>,
-    axis: 'z' | 'rx' | 'ry',
-  ): void => {
-    if (!primarySelected || !primarySelectedBase || primarySelectedBase.locked) {
-      return;
-    }
-    e.preventDefault();
-    e.stopPropagation();
+  // Compute projected screen center for primary selected object (respecting 3D camera OR HUD ortho)
+  const primaryEffectiveSpace = primarySelected
+    ? (evaluatedScene.effectiveSpaceByObjId[primarySelected.id] ?? 'world')
+    : 'world';
+  const primaryViewProj =
+    primaryEffectiveSpace === 'hud'
+      ? hudOrthoMat
+      : activeCameraMatrices.viewProjMat;
 
-    const objId = primarySelected.id;
-    const startX = e.clientX;
-    const startY = e.clientY;
-    const origVal = primarySelected.transform[axis];
-    const txKey = `gizmo3d_${axis}_${objId}_${Date.now()}`;
-    useProjectStore.getState().beginTransaction(txKey);
+  const selectedProjectedCenter = useMemo(() => {
+    if (!primarySelected) return null;
+    const worldMat4 = computeWorldMat4(
+      primarySelected.id,
+      evaluatedScene.objects,
+    );
+    const pose = extractObjectWorldPose(worldMat4);
+    const proj = projectWorldGlPointToCanvas(
+      pose.center,
+      primaryViewProj,
+      project.settings.width,
+      project.settings.height,
+    );
+    if (!proj.inFront) return null;
+    return {
+      canvasX: proj.x,
+      canvasY: proj.y,
+    };
+  }, [
+    primarySelected,
+    evaluatedScene.objects,
+    primaryViewProj,
+    project.settings.width,
+    project.settings.height,
+  ]);
+
+  const startResizeDualSplit = (
+    e: React.PointerEvent<HTMLDivElement>,
+  ): void => {
+    e.preventDefault();
+    setDraggingDualSplit(true);
+    const parentEl = e.currentTarget.parentElement;
+    if (!parentEl) return;
+    const parentRect = parentEl.getBoundingClientRect();
 
     const onMove = (ev: PointerEvent): void => {
-      const delta =
-        axis === 'ry'
-          ? (ev.clientX - startX) * 0.45
-          : -(ev.clientY - startY) * (axis === 'z' ? 2.0 : 0.45);
-      const uState = useUIStore.getState();
-      useProjectStore
-        .getState()
-        .applyTransformAtPlayhead(
-          objId,
-          { [axis]: Math.round((origVal + delta) * 10) / 10 },
-          uState.currentTime,
-          uState.apSnapAutoKeyframe,
-          txKey,
-        );
+      const ratio =
+        (ev.clientX - parentRect.left) / Math.max(200, parentRect.width);
+      setDualSplitRatio(Math.max(0.25, Math.min(0.75, ratio)));
     };
     const onUp = (): void => {
+      setDraggingDualSplit(false);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      useProjectStore.getState().endTransaction();
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
   };
 
-  const selectedWorldMat = primarySelected
-    ? computeWorldMat2D(primarySelected.id, evaluatedScene.objects)
-    : null;
+  const activeCamEval = evaluatedScene.cameraEvaluation;
+
+  // Full Free View Mode
+  if (viewportMode === 'free') {
+    return (
+      <main className="slv-viewport-container" data-testid="viewport-pane">
+        <FreeViewViewport bindPrimaryTestHook />
+      </main>
+    );
+  }
 
   return (
-    <main className="slv-viewport-container" data-testid="viewport-pane">
+    <main
+      className="slv-viewport-container"
+      style={{ flexDirection: 'row' }}
+      data-testid="viewport-pane"
+      data-viewport-mode={viewportMode}
+    >
+      {/* Left / Full Camera View Sub-Pane */}
       <div
-        ref={stageRef}
-        className="slv-viewport-stage"
-        onWheel={handleWheel}
-        onPointerDown={handleStagePointerDown}
-        onContextMenu={handleContextMenu}
-        style={{ cursor: activeTool === 'hand' ? 'grab' : 'default' }}
-        data-testid="viewport-stage"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          flex: showDockedFreeView ? `0 0 ${Math.round(dualSplitRatio * 100)}%` : '1 1 0',
+          minWidth: 180,
+          height: '100%',
+          overflow: 'hidden',
+        }}
+        data-testid="camera-view-pane"
       >
-        {/* Canvas Stage Frame */}
+        {/* Camera View Header Strip (shown in Dual Mode or whenever a Camera Transition is active) */}
+        {(viewportMode === 'dual' || activeCamEval.transition) && (
+          <div
+            className="slv-pane-header"
+            style={{ height: 29, padding: '0 8px', gap: 6 }}
+            data-testid="cameraview-header"
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Video size={13} color="var(--accent)" />
+              <span className="slv-pane-title">
+                Camera View · {activeCamEval.resolvedCamera.name}
+              </span>
+              {activeCamEval.transition && (
+                <span
+                  className="slv-badge slv-badge-glass"
+                  data-testid="badge-active-camera-transition"
+                >
+                  Transition: {activeCamEval.transition.type} (
+                  {Math.round(activeCamEval.transition.rawProgress * 100)}%)
+                </span>
+              )}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              {viewportMode === 'dual' && isFreeWindowDetached && (
+                <>
+                  <span
+                    className="slv-badge slv-badge-online"
+                    data-testid="badge-dual-detached"
+                  >
+                    2nd View: Separate Window
+                  </span>
+                  <button
+                    className="slv-btn"
+                    style={{ height: 21, padding: '0 6px', fontSize: 10.5 }}
+                    onClick={() => window.slivieApi?.dockPane('viewport-free')}
+                    data-testid="btn-redock-viewport-free"
+                  >
+                    <Minimize2 size={11} />
+                    <span>Re-dock</span>
+                  </button>
+                </>
+              )}
+              {viewportMode === 'dual' && !isFreeWindowDetached && (
+                <button
+                  className="slv-btn"
+                  style={{ height: 21, padding: '0 6px', fontSize: 10.5 }}
+                  onClick={() => window.slivieApi?.detachPane('viewport-free')}
+                  title="Pop Out Free 3D View into Separate Window"
+                  data-testid="btn-popout-dual-window"
+                >
+                  <ExternalLink size={11} />
+                  <span>Separate Window</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         <div
-          style={{
-            position: 'absolute',
-            left: canvasScreenLeft,
-            top: canvasScreenTop,
-            width: project.settings.width * zoom,
-            height: project.settings.height * zoom,
-            boxShadow: '0 12px 40px rgba(0, 0, 0, 0.5)',
-            outline: '1px solid var(--border-strong)',
-          }}
+          ref={stageRef}
+          className="slv-viewport-stage"
+          onWheel={handleWheel}
+          onPointerDown={handleStagePointerDown}
+          onContextMenu={handleContextMenu}
+          style={{ cursor: activeTool === 'hand' ? 'grab' : 'default' }}
+          data-testid="viewport-stage"
         >
-          <canvas
-            ref={glCanvasRef}
+          {/* Canvas Stage Frame */}
+          <div
             style={{
-              width: '100%',
-              height: '100%',
-              display: 'block',
+              position: 'absolute',
+              left: canvasScreenLeft,
+              top: canvasScreenTop,
+              width: project.settings.width * zoom,
+              height: project.settings.height * zoom,
+              boxShadow: '0 12px 40px rgba(0, 0, 0, 0.5)',
+              outline: '1px solid var(--border-strong)',
             }}
-            data-testid="webgl-canvas"
-          />
-
-          {/* Optional Grid Overlay */}
-          {project.settings.showGrid && (
-            <div
+          >
+            <canvas
+              ref={glCanvasRef}
               style={{
-                position: 'absolute',
-                inset: 0,
-                pointerEvents: 'none',
-                backgroundSize: `${project.settings.gridSize * zoom}px ${
-                  project.settings.gridSize * zoom
-                }px`,
-                backgroundImage:
-                  'linear-gradient(to right, rgba(255,255,255,0.12) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.12) 1px, transparent 1px)',
+                width: '100%',
+                height: '100%',
+                display: 'block',
               }}
-              data-testid="viewport-grid-overlay"
+              data-testid="webgl-canvas"
             />
-          )}
 
-          {/* User Guides */}
-          {project.settings.showGuides &&
-            project.settings.guides.map((g) => (
+            {/* Optional Grid Overlay */}
+            {project.settings.showGrid && (
               <div
-                key={g.id}
-                onDoubleClick={(e) => {
-                  e.stopPropagation();
-                  useProjectStore.getState().removeGuide(g.id);
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  pointerEvents: 'none',
+                  backgroundSize: `${project.settings.gridSize * zoom}px ${
+                    project.settings.gridSize * zoom
+                  }px`,
+                  backgroundImage:
+                    'linear-gradient(to right, rgba(255,255,255,0.12) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.12) 1px, transparent 1px)',
                 }}
-                title="Double-click to remove guide"
+                data-testid="viewport-grid-overlay"
+              />
+            )}
+
+            {/* User Guides */}
+            {project.settings.showGuides &&
+              project.settings.guides.map((g) => (
+                <div
+                  key={g.id}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    useProjectStore.getState().removeGuide(g.id);
+                  }}
+                  title="Double-click to remove guide"
+                  style={
+                    g.orientation === 'horizontal'
+                      ? {
+                          position: 'absolute',
+                          left: 0,
+                          right: 0,
+                          top: g.position * zoom,
+                          height: 1,
+                          background: '#22d3ee',
+                          cursor: 'ns-resize',
+                        }
+                      : {
+                          position: 'absolute',
+                          top: 0,
+                          bottom: 0,
+                          left: g.position * zoom,
+                          width: 1,
+                          background: '#22d3ee',
+                          cursor: 'ew-resize',
+                        }
+                  }
+                />
+              ))}
+
+            {/* Active Smart Snap Guides */}
+            {activeSnapGuides.map((sg, idx) => (
+              <div
+                key={idx}
                 style={
-                  g.orientation === 'horizontal'
+                  sg.orientation === 'horizontal'
                     ? {
                         position: 'absolute',
                         left: 0,
                         right: 0,
-                        top: g.position * zoom,
+                        top: sg.position * zoom,
                         height: 1,
-                        background: '#22d3ee',
-                        cursor: 'ns-resize',
+                        background: '#f43f5e',
+                        pointerEvents: 'none',
                       }
                     : {
                         position: 'absolute',
                         top: 0,
                         bottom: 0,
-                        left: g.position * zoom,
+                        left: sg.position * zoom,
                         width: 1,
-                        background: '#22d3ee',
-                        cursor: 'ew-resize',
+                        background: '#f43f5e',
+                        pointerEvents: 'none',
                       }
                 }
               />
             ))}
+          </div>
 
-          {/* Active Smart Snap Guides */}
-          {activeSnapGuides.map((sg, idx) => (
-            <div
-              key={idx}
-              style={
-                sg.orientation === 'horizontal'
-                  ? {
-                      position: 'absolute',
-                      left: 0,
-                      right: 0,
-                      top: sg.position * zoom,
-                      height: 1,
-                      background: '#f43f5e',
-                      pointerEvents: 'none',
-                    }
-                  : {
-                      position: 'absolute',
-                      top: 0,
-                      bottom: 0,
-                      left: sg.position * zoom,
-                      width: 1,
-                      background: '#f43f5e',
-                      pointerEvents: 'none',
-                    }
-              }
-            />
-          ))}
-        </div>
-
-        {/* Mutual Highlight Overlays for Selected AnimationClip Target Objects (SPEC.md §5.2) */}
-        {Array.from(highlightedTargetBadgeMap.entries()).map(([oid, badge]) => {
-          const tObj = evaluatedScene.objects[oid];
-          if (!tObj) return null;
-          const wMat = computeWorldMat2D(oid, evaluatedScene.objects);
-          return (
-            <div
-              key={`anim-hl-${oid}`}
-              style={{
-                position: 'absolute',
-                left: canvasScreenLeft + wMat.tx * zoom,
-                top: canvasScreenTop + wMat.ty * zoom,
-                width: tObj.transform.width * tObj.transform.scaleX * zoom,
-                height: tObj.transform.height * tObj.transform.scaleY * zoom,
-                transform: `translate(-50%, -50%) rotate(${tObj.transform.rz}deg)`,
-                border: '2px dashed #c084fc',
-                boxShadow: '0 0 0 1px rgba(192, 132, 252, 0.35)',
-                pointerEvents: 'none',
-              }}
-              data-testid={`viewport-anim-target-highlight-${oid}`}
-            >
-              <span
+          {/* Mutual Highlight Overlays for Selected AnimationClip Target Objects (SPEC.md §5.2) */}
+          {Array.from(highlightedTargetBadgeMap.entries()).map(([oid, badge]) => {
+            const tObj = evaluatedScene.objects[oid];
+            if (!tObj) return null;
+            const wMat4 = computeWorldMat4(oid, evaluatedScene.objects);
+            const pose = extractObjectWorldPose(wMat4);
+            const vp =
+              evaluatedScene.effectiveSpaceByObjId[oid] === 'hud'
+                ? hudOrthoMat
+                : activeCameraMatrices.viewProjMat;
+            const proj = projectWorldGlPointToCanvas(
+              pose.center,
+              vp,
+              project.settings.width,
+              project.settings.height,
+            );
+            if (!proj.inFront) return null;
+            return (
+              <div
+                key={`anim-hl-${oid}`}
                 style={{
                   position: 'absolute',
-                  left: 0,
-                  top: -20,
-                  background: '#9333ea',
-                  color: '#ffffff',
-                  fontSize: 9.5,
-                  fontWeight: 700,
-                  padding: '1px 6px',
-                  borderRadius: 4,
-                  whiteSpace: 'nowrap',
+                  left: canvasScreenLeft + proj.x * zoom,
+                  top: canvasScreenTop + proj.y * zoom,
+                  width: tObj.transform.width * tObj.transform.scaleX * zoom,
+                  height: tObj.transform.height * tObj.transform.scaleY * zoom,
+                  transform: `translate(-50%, -50%) rotate(${tObj.transform.rz}deg)`,
+                  border: '2px dashed #c084fc',
+                  boxShadow: '0 0 0 1px rgba(192, 132, 252, 0.35)',
+                  pointerEvents: 'none',
                 }}
+                data-testid={`viewport-anim-target-highlight-${oid}`}
               >
-                {badge}
-              </span>
-            </div>
-          );
-        })}
-
-        {/* AP Snap Editing Indicator & Rehearsal AP Release Overlay */}
-        <div
-          style={{
-            position: 'absolute',
-            top: rulerOffset + 10,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            display: 'flex',
-            gap: 8,
-            alignItems: 'center',
-            zIndex: 25,
-            pointerEvents: 'none',
-          }}
-        >
-          {snappedAp && playbackStatus === 'stopped' && (
-            <div
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '4px 10px',
-                borderRadius: 999,
-                background: 'rgba(245, 158, 11, 0.92)',
-                color: '#0b0e14',
-                fontSize: 11,
-                fontWeight: 700,
-                boxShadow: '0 4px 16px rgba(0,0,0,0.45)',
-              }}
-              data-testid="viewport-ap-snap-badge"
-            >
-              <Diamond size={11} />
-              <span>
-                AP Snap Active ({snappedAp.name}) — Move/Transform to Auto-Keyframe
-              </span>
-            </div>
-          )}
-
-          {playbackMode === 'rehearsal' &&
-            playbackStatus === 'waiting_at_ap' &&
-            waitingApId && (
-              <button
-                className="slv-btn slv-btn-primary"
-                style={{
-                  pointerEvents: 'auto',
-                  height: 28,
-                  padding: '0 12px',
-                  borderRadius: 999,
-                  fontWeight: 700,
-                  boxShadow: '0 4px 18px rgba(0,0,0,0.5)',
-                }}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  useUIStore
-                    .getState()
-                    .triggerRehearsalAction(useProjectStore.getState().project);
-                }}
-                data-testid="viewport-rehearsal-release-btn"
-              >
-                <FastForward size={13} />
-                <span>
-                  Waiting at{' '}
-                  {project.actionPoints.find((a) => a.id === waitingApId)
-                    ?.name ?? 'AP'}{' '}
-                  — Click or Enter / → to Release
+                <span
+                  style={{
+                    position: 'absolute',
+                    left: 0,
+                    top: -20,
+                    background: '#9333ea',
+                    color: '#ffffff',
+                    fontSize: 9.5,
+                    fontWeight: 700,
+                    padding: '1px 6px',
+                    borderRadius: 4,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {badge}
                 </span>
-              </button>
-            )}
-        </div>
+              </div>
+            );
+          })}
 
-        {/* Selection Bounding Box + 2D/3D Gizmo Overlay */}
-        {primarySelected && selectedWorldMat && (
+          {/* AP Snap Editing Indicator & Rehearsal AP Release Overlay */}
           <div
             style={{
               position: 'absolute',
-              left: canvasScreenLeft + selectedWorldMat.tx * zoom,
-              top: canvasScreenTop + selectedWorldMat.ty * zoom,
-              width: primarySelected.transform.width * primarySelected.transform.scaleX * zoom,
-              height: primarySelected.transform.height * primarySelected.transform.scaleY * zoom,
-              transform: `translate(-50%, -50%) rotate(${primarySelected.transform.rz}deg)`,
-              border: '1.5px solid var(--accent)',
+              top: rulerOffset + 10,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              display: 'flex',
+              gap: 8,
+              alignItems: 'center',
+              zIndex: 25,
               pointerEvents: 'none',
             }}
-            data-testid="selection-gizmo"
           >
-            {/* Rotation Handle */}
+            {snappedAp && playbackStatus === 'stopped' && (
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  background: 'rgba(245, 158, 11, 0.92)',
+                  color: '#0b0e14',
+                  fontSize: 11,
+                  fontWeight: 700,
+                  boxShadow: '0 4px 16px rgba(0,0,0,0.45)',
+                }}
+                data-testid="viewport-ap-snap-badge"
+              >
+                <Diamond size={11} />
+                <span>
+                  AP Snap Active ({snappedAp.name}) — Move/Transform to Auto-Keyframe
+                </span>
+              </div>
+            )}
+
+            {playbackMode === 'rehearsal' &&
+              playbackStatus === 'waiting_at_ap' &&
+              waitingApId && (
+                <button
+                  className="slv-btn slv-btn-primary"
+                  style={{
+                    pointerEvents: 'auto',
+                    height: 28,
+                    padding: '0 12px',
+                    borderRadius: 999,
+                    fontWeight: 700,
+                    boxShadow: '0 4px 18px rgba(0,0,0,0.5)',
+                  }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    useUIStore
+                      .getState()
+                      .triggerRehearsalAction(useProjectStore.getState().project);
+                  }}
+                  data-testid="viewport-rehearsal-release-btn"
+                >
+                  <FastForward size={13} />
+                  <span>
+                    Waiting at{' '}
+                    {project.actionPoints.find((a) => a.id === waitingApId)
+                      ?.name ?? 'AP'}{' '}
+                    — Click or Enter / → to Release
+                  </span>
+                </button>
+              )}
+          </div>
+
+          {/* Selection Bounding Box + 2D Handles (in normal 2D Z-locked mode) */}
+          {primarySelected && selectedProjectedCenter && !gizmo3dEnabled && (
             <div
-              onPointerDown={startRotateSelected}
-              title="Drag to rotate Rz (Shift: 15° snap)"
               style={{
                 position: 'absolute',
-                left: '50%',
-                top: -22,
-                transform: 'translateX(-50%)',
-                width: 11,
-                height: 11,
-                borderRadius: '50%',
-                background: 'var(--accent)',
-                border: '2px solid #ffffff',
-                cursor: 'grab',
-                pointerEvents: 'auto',
+                left: canvasScreenLeft + selectedProjectedCenter.canvasX * zoom,
+                top: canvasScreenTop + selectedProjectedCenter.canvasY * zoom,
+                width:
+                  primarySelected.transform.width *
+                  primarySelected.transform.scaleX *
+                  zoom,
+                height:
+                  primarySelected.transform.height *
+                  primarySelected.transform.scaleY *
+                  zoom,
+                transform: `translate(-50%, -50%) rotate(${primarySelected.transform.rz}deg)`,
+                border:
+                  primaryEffectiveSpace === 'hud'
+                    ? '1.5px solid #22c55e'
+                    : '1.5px solid var(--accent)',
+                pointerEvents: 'none',
               }}
-              data-testid="gizmo-rotate-handle"
-            />
+              data-testid="selection-gizmo"
+            >
+              {primaryEffectiveSpace === 'hud' && (
+                <span
+                  style={{
+                    position: 'absolute',
+                    right: 0,
+                    top: -19,
+                    padding: '1px 5px',
+                    borderRadius: 3,
+                    background: '#16a34a',
+                    color: '#fff',
+                    fontSize: 9,
+                    fontWeight: 700,
+                  }}
+                >
+                  HUD FIXED
+                </span>
+              )}
 
-            {/* 4 Corner + 4 Edge Resize Handles */}
-            {(
-              [
-                [-1, -1, 'nwse-resize', '0%', '0%'],
-                [1, -1, 'nesw-resize', '100%', '0%'],
-                [1, 1, 'nwse-resize', '100%', '100%'],
-                [-1, 1, 'nesw-resize', '0%', '100%'],
-                [0, -1, 'ns-resize', '50%', '0%'],
-                [0, 1, 'ns-resize', '50%', '100%'],
-                [-1, 0, 'ew-resize', '0%', '50%'],
-                [1, 0, 'ew-resize', '100%', '50%'],
-              ] as const
-            ).map(([dx, dy, cursor, left, top], i) => (
+              {/* Rotation Handle */}
               <div
-                key={i}
-                onPointerDown={(e) => startResizeSelected(e, dx, dy)}
-                style={{
-                  position: 'absolute',
-                  left,
-                  top,
-                  transform: 'translate(-50%, -50%)',
-                  width: 9,
-                  height: 9,
-                  background: '#ffffff',
-                  border: '1.5px solid var(--accent-strong)',
-                  borderRadius: 2,
-                  cursor,
-                  pointerEvents: 'auto',
-                }}
-                data-testid={`gizmo-resize-${dx}-${dy}`}
-              />
-            ))}
-
-            {/* 3D Gizmo Axis Controls (SPEC.md §4.1: only active in 3D Gizmo Mode) */}
-            {gizmo3dEnabled && (
-              <div
+                onPointerDown={startRotateSelected}
+                title="Drag to rotate Rz (Shift: 15° snap)"
                 style={{
                   position: 'absolute',
                   left: '50%',
-                  top: '50%',
-                  transform: 'translate(-50%, -50%)',
-                  display: 'flex',
-                  gap: 6,
+                  top: -22,
+                  transform: 'translateX(-50%)',
+                  width: 11,
+                  height: 11,
+                  borderRadius: '50%',
+                  background: 'var(--accent)',
+                  border: '2px solid #ffffff',
+                  cursor: 'grab',
                   pointerEvents: 'auto',
                 }}
-                data-testid="gizmo-3d-controls"
-              >
-                <div
-                  onPointerDown={(e) => start3dAxisDrag(e, 'z')}
-                  title="Drag vertically to adjust 3D Z-depth"
-                  style={{
-                    padding: '2px 6px',
-                    borderRadius: 4,
-                    background: '#2563eb',
-                    color: '#fff',
-                    fontSize: 10,
-                    fontWeight: 700,
-                    cursor: 'ns-resize',
-                    boxShadow: '0 2px 8px rgba(0,0,0,0.45)',
-                  }}
-                  data-testid="gizmo-3d-z"
-                >
-                  Z: {Math.round(primarySelected.transform.z)}
-                </div>
-                <div
-                  onPointerDown={(e) => start3dAxisDrag(e, 'rx')}
-                  title="Drag vertically to pitch Rx"
-                  style={{
-                    padding: '2px 6px',
-                    borderRadius: 4,
-                    background: '#dc2626',
-                    color: '#fff',
-                    fontSize: 10,
-                    fontWeight: 700,
-                    cursor: 'ns-resize',
-                    boxShadow: '0 2px 8px rgba(0,0,0,0.45)',
-                  }}
-                  data-testid="gizmo-3d-rx"
-                >
-                  Rx: {Math.round(primarySelected.transform.rx)}°
-                </div>
-                <div
-                  onPointerDown={(e) => start3dAxisDrag(e, 'ry')}
-                  title="Drag horizontally to yaw Ry"
-                  style={{
-                    padding: '2px 6px',
-                    borderRadius: 4,
-                    background: '#16a34a',
-                    color: '#fff',
-                    fontSize: 10,
-                    fontWeight: 700,
-                    cursor: 'ew-resize',
-                    boxShadow: '0 2px 8px rgba(0,0,0,0.45)',
-                  }}
-                  data-testid="gizmo-3d-ry"
-                >
-                  Ry: {Math.round(primarySelected.transform.ry)}°
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+                data-testid="gizmo-rotate-handle"
+              />
 
-        {/* Top & Left Rulers (Drag onto stage to create Guides) */}
-        {project.settings.showRulers && (
-          <>
-            <div
-              onPointerDown={(e) => startCreateGuideFromRuler(e, 'horizontal')}
-              title="Drag downward to add horizontal guide"
-              style={{
-                position: 'absolute',
-                top: 0,
-                left: RULER_SIZE,
-                right: 0,
-                height: RULER_SIZE,
-                background: 'var(--ruler-bg)',
-                borderBottom: '1px solid var(--border-subtle)',
-                overflow: 'hidden',
-                cursor: 'ns-resize',
-              }}
-              data-testid="ruler-horizontal"
-            >
-              {Array.from({ length: Math.ceil(project.settings.width / 200) + 1 }).map(
-                (_, idx) => {
+              {/* 4 Corner + 4 Edge Resize Handles */}
+              {(
+                [
+                  [-1, -1, 'nwse-resize', '0%', '0%'],
+                  [1, -1, 'nesw-resize', '100%', '0%'],
+                  [1, 1, 'nwse-resize', '100%', '100%'],
+                  [-1, 1, 'nesw-resize', '0%', '100%'],
+                  [0, -1, 'ns-resize', '50%', '0%'],
+                  [0, 1, 'ns-resize', '50%', '100%'],
+                  [-1, 0, 'ew-resize', '0%', '50%'],
+                  [1, 0, 'ew-resize', '100%', '50%'],
+                ] as const
+              ).map(([dx, dy, cursor, left, top], i) => (
+                <div
+                  key={i}
+                  onPointerDown={(e) => startResizeSelected(e, dx, dy)}
+                  style={{
+                    position: 'absolute',
+                    left,
+                    top,
+                    transform: 'translate(-50%, -50%)',
+                    width: 9,
+                    height: 9,
+                    background: '#ffffff',
+                    border: '1.5px solid var(--accent-strong)',
+                    borderRadius: 2,
+                    cursor,
+                    pointerEvents: 'auto',
+                  }}
+                  data-testid={`gizmo-resize-${dx}-${dy}`}
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Projected 3D Gizmo Overlay (SPEC.md §4.1: active only when 3D Gizmo Mode is ON) */}
+          {gizmo3dEnabled && primarySelected && primarySelectedBase && (
+            <Gizmo3DOverlay
+              selectedObj={primarySelected}
+              isLocked={primarySelectedBase.locked}
+              allObjects={evaluatedScene.objects}
+              viewProjMat={primaryViewProj}
+              canvasW={project.settings.width}
+              canvasH={project.settings.height}
+              stageWidth={stageSize.width}
+              stageHeight={stageSize.height}
+              toScreen={canvasToScreen}
+              testIdPrefix="gizmo-3d"
+            />
+          )}
+
+          {/* Top & Left Rulers (Drag onto stage to create Guides) */}
+          {project.settings.showRulers && (
+            <>
+              <div
+                onPointerDown={(e) => startCreateGuideFromRuler(e, 'horizontal')}
+                title="Drag downward to add horizontal guide"
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: RULER_SIZE,
+                  right: 0,
+                  height: RULER_SIZE,
+                  background: 'var(--ruler-bg)',
+                  borderBottom: '1px solid var(--border-subtle)',
+                  overflow: 'hidden',
+                  cursor: 'ns-resize',
+                }}
+                data-testid="ruler-horizontal"
+              >
+                {Array.from({
+                  length: Math.ceil(project.settings.width / 200) + 1,
+                }).map((_, idx) => {
                   const px = idx * 200;
                   const screenX = canvasScreenLeft - RULER_SIZE + px * zoom;
                   return (
@@ -1037,27 +1284,27 @@ export const ViewportPane: React.FC = () => {
                       {px}
                     </div>
                   );
-                },
-              )}
-            </div>
-            <div
-              onPointerDown={(e) => startCreateGuideFromRuler(e, 'vertical')}
-              title="Drag rightward to add vertical guide"
-              style={{
-                position: 'absolute',
-                top: RULER_SIZE,
-                left: 0,
-                bottom: 0,
-                width: RULER_SIZE,
-                background: 'var(--ruler-bg)',
-                borderRight: '1px solid var(--border-subtle)',
-                overflow: 'hidden',
-                cursor: 'ew-resize',
-              }}
-              data-testid="ruler-vertical"
-            >
-              {Array.from({ length: Math.ceil(project.settings.height / 200) + 1 }).map(
-                (_, idx) => {
+                })}
+              </div>
+              <div
+                onPointerDown={(e) => startCreateGuideFromRuler(e, 'vertical')}
+                title="Drag rightward to add vertical guide"
+                style={{
+                  position: 'absolute',
+                  top: RULER_SIZE,
+                  left: 0,
+                  bottom: 0,
+                  width: RULER_SIZE,
+                  background: 'var(--ruler-bg)',
+                  borderRight: '1px solid var(--border-subtle)',
+                  overflow: 'hidden',
+                  cursor: 'ew-resize',
+                }}
+                data-testid="ruler-vertical"
+              >
+                {Array.from({
+                  length: Math.ceil(project.settings.height / 200) + 1,
+                }).map((_, idx) => {
                   const py = idx * 200;
                   const screenY = canvasScreenTop - RULER_SIZE + py * zoom;
                   return (
@@ -1078,181 +1325,223 @@ export const ViewportPane: React.FC = () => {
                       {py}
                     </div>
                   );
-                },
-              )}
-            </div>
+                })}
+              </div>
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  width: RULER_SIZE,
+                  height: RULER_SIZE,
+                  background: 'var(--bg-pane-header)',
+                  borderRight: '1px solid var(--border-subtle)',
+                  borderBottom: '1px solid var(--border-subtle)',
+                }}
+              />
+            </>
+          )}
+
+          {/* Right-Click Context Menu */}
+          {contextMenu && (
             <div
-              style={{
-                position: 'absolute',
-                top: 0,
-                left: 0,
-                width: RULER_SIZE,
-                height: RULER_SIZE,
-                background: 'var(--bg-pane-header)',
-                borderRight: '1px solid var(--border-subtle)',
-                borderBottom: '1px solid var(--border-subtle)',
-              }}
-            />
-          </>
-        )}
+              className="slv-context-menu"
+              style={{ left: contextMenu.x, top: contextMenu.y }}
+              onPointerDown={(e) => e.stopPropagation()}
+              data-testid="viewport-context-menu"
+            >
+              <button
+                className="slv-context-item"
+                onClick={() => {
+                  useUIStore.getState().openDialog('backgroundFormat');
+                  setContextMenu(null);
+                }}
+                data-testid="ctx-background-format"
+              >
+                <span>Canvas Background Format...</span>
+              </button>
+              <button
+                className="slv-context-item"
+                onClick={() => {
+                  const id = useProjectStore.getState().addShape({
+                    primitive: 'roundedRect',
+                    glassEnabled: true,
+                    x: Math.round(contextMenu.canvasX),
+                    y: Math.round(contextMenu.canvasY),
+                    name: 'Liquid Glass Card',
+                  });
+                  useUIStore.getState().selectObjects([id]);
+                  setContextMenu(null);
+                }}
+                data-testid="ctx-add-glass-here"
+              >
+                <span>Add Liquid Glass Layer Here</span>
+              </button>
+              <button
+                className="slv-context-item"
+                onClick={() => {
+                  const id = useProjectStore.getState().addContainer({
+                    x: Math.round(contextMenu.canvasX),
+                    y: Math.round(contextMenu.canvasY),
+                    clipContent: true,
+                    glassEnabled: true,
+                  });
+                  useUIStore.getState().selectObjects([id]);
+                  setContextMenu(null);
+                }}
+              >
+                <span>Add Clipping Container Here</span>
+              </button>
 
-        {/* Right-Click Context Menu (SPEC.md §1.4 Canvas Background Format & Object Operations) */}
-        {contextMenu && (
-          <div
-            className="slv-context-menu"
-            style={{ left: contextMenu.x, top: contextMenu.y }}
-            onPointerDown={(e) => e.stopPropagation()}
-            data-testid="viewport-context-menu"
-          >
-            <button
-              className="slv-context-item"
-              onClick={() => {
-                useUIStore.getState().openDialog('backgroundFormat');
-                setContextMenu(null);
-              }}
-              data-testid="ctx-background-format"
-            >
-              <span>Canvas Background Format...</span>
-            </button>
-            <button
-              className="slv-context-item"
-              onClick={() => {
-                const id = useProjectStore.getState().addShape({
-                  primitive: 'roundedRect',
-                  glassEnabled: true,
-                  x: Math.round(contextMenu.canvasX),
-                  y: Math.round(contextMenu.canvasY),
-                  name: 'Liquid Glass Card',
-                });
-                useUIStore.getState().selectObjects([id]);
-                setContextMenu(null);
-              }}
-              data-testid="ctx-add-glass-here"
-            >
-              <span>Add Liquid Glass Layer Here</span>
-            </button>
-            <button
-              className="slv-context-item"
-              onClick={() => {
-                const id = useProjectStore.getState().addContainer({
-                  x: Math.round(contextMenu.canvasX),
-                  y: Math.round(contextMenu.canvasY),
-                  clipContent: true,
-                  glassEnabled: true,
-                });
-                useUIStore.getState().selectObjects([id]);
-                setContextMenu(null);
-              }}
-            >
-              <span>Add Clipping Container Here</span>
-            </button>
+              <div className="slv-context-sep" />
 
-            <div className="slv-context-sep" />
+              <button
+                className="slv-context-item"
+                onClick={() => {
+                  useProjectStore.getState().updateSettings({
+                    showRulers: !project.settings.showRulers,
+                  });
+                  setContextMenu(null);
+                }}
+              >
+                <span>
+                  {project.settings.showRulers ? 'Hide Rulers' : 'Show Rulers'}
+                </span>
+              </button>
+              <button
+                className="slv-context-item"
+                onClick={() => {
+                  useProjectStore.getState().updateSettings({
+                    showGrid: !project.settings.showGrid,
+                  });
+                  setContextMenu(null);
+                }}
+              >
+                <span>
+                  {project.settings.showGrid ? 'Hide Grid' : 'Show Grid'}
+                </span>
+              </button>
+              <button
+                className="slv-context-item"
+                onClick={() => {
+                  useProjectStore.getState().clearGuides();
+                  setContextMenu(null);
+                }}
+              >
+                <span>Clear All Guides</span>
+              </button>
+              <button
+                className="slv-context-item"
+                onClick={() => {
+                  useUIStore.getState().requestViewportFit();
+                  setContextMenu(null);
+                }}
+              >
+                <span>Fit Canvas to Viewport</span>
+              </button>
 
-            <button
-              className="slv-context-item"
-              onClick={() => {
-                useProjectStore.getState().updateSettings({
-                  showRulers: !project.settings.showRulers,
-                });
-                setContextMenu(null);
-              }}
-            >
-              <span>{project.settings.showRulers ? 'Hide Rulers' : 'Show Rulers'}</span>
-            </button>
-            <button
-              className="slv-context-item"
-              onClick={() => {
-                useProjectStore.getState().updateSettings({
-                  showGrid: !project.settings.showGrid,
-                });
-                setContextMenu(null);
-              }}
-            >
-              <span>{project.settings.showGrid ? 'Hide Grid' : 'Show Grid'}</span>
-            </button>
-            <button
-              className="slv-context-item"
-              onClick={() => {
-                useProjectStore.getState().clearGuides();
-                setContextMenu(null);
-              }}
-            >
-              <span>Clear All Guides</span>
-            </button>
-            <button
-              className="slv-context-item"
-              onClick={() => {
-                useUIStore.getState().requestViewportFit();
-                setContextMenu(null);
-              }}
-            >
-              <span>Fit Canvas to Viewport</span>
-            </button>
-
-            {contextMenu.hitObjectId && (
-              <>
-                <div className="slv-context-sep" />
-                <button
-                  className="slv-context-item"
-                  onClick={() => {
-                    useProjectStore
-                      .getState()
-                      .applyPresetToObjects(
-                        [contextMenu.hitObjectId!],
-                        BUILTIN_MATERIAL_PRESETS[0].id,
-                      );
-                    setContextMenu(null);
-                  }}
-                >
-                  <span>Apply Liquid Glass Preset</span>
-                </button>
-                <button
-                  className="slv-context-item"
-                  onClick={() => {
-                    const obj = project.objects[contextMenu.hitObjectId!];
-                    if (obj) {
+              {contextMenu.hitObjectId && (
+                <>
+                  <div className="slv-context-sep" />
+                  <button
+                    className="slv-context-item"
+                    onClick={() => {
                       useProjectStore
                         .getState()
-                        .updateObjectMeta(obj.id, {
-                          clipContent: !obj.clipContent,
-                        });
-                    }
-                    setContextMenu(null);
-                  }}
-                >
-                  <span>Toggle Clip Content Mask</span>
-                </button>
-                <button
-                  className="slv-context-item"
-                  onClick={() => {
-                    const clones = useProjectStore
-                      .getState()
-                      .duplicateObjects([contextMenu.hitObjectId!]);
-                    useUIStore.getState().selectObjects(clones);
-                    setContextMenu(null);
-                  }}
-                >
-                  <span>Duplicate Object</span>
-                </button>
-                <button
-                  className="slv-context-item"
-                  style={{ color: 'var(--danger)' }}
-                  onClick={() => {
-                    useProjectStore
-                      .getState()
-                      .deleteObjects([contextMenu.hitObjectId!]);
-                    useUIStore.getState().clearSelection();
-                    setContextMenu(null);
-                  }}
-                >
-                  <span>Delete Object</span>
-                </button>
-              </>
-            )}
-          </div>
-        )}
+                        .applyPresetToObjects(
+                          [contextMenu.hitObjectId!],
+                          BUILTIN_MATERIAL_PRESETS[0].id,
+                        );
+                      setContextMenu(null);
+                    }}
+                  >
+                    <span>Apply Liquid Glass Preset</span>
+                  </button>
+                  <button
+                    className="slv-context-item"
+                    onClick={() => {
+                      const obj = project.objects[contextMenu.hitObjectId!];
+                      if (obj) {
+                        useProjectStore
+                          .getState()
+                          .updateObjectMeta(obj.id, {
+                            space: obj.space === 'hud' ? 'world' : 'hud',
+                          });
+                      }
+                      setContextMenu(null);
+                    }}
+                  >
+                    <span>Toggle World / HUD Space</span>
+                  </button>
+                  <button
+                    className="slv-context-item"
+                    onClick={() => {
+                      const obj = project.objects[contextMenu.hitObjectId!];
+                      if (obj) {
+                        useProjectStore
+                          .getState()
+                          .updateObjectMeta(obj.id, {
+                            clipContent: !obj.clipContent,
+                          });
+                      }
+                      setContextMenu(null);
+                    }}
+                  >
+                    <span>Toggle Clip Content Mask</span>
+                  </button>
+                  <button
+                    className="slv-context-item"
+                    onClick={() => {
+                      const clones = useProjectStore
+                        .getState()
+                        .duplicateObjects([contextMenu.hitObjectId!]);
+                      useUIStore.getState().selectObjects(clones);
+                      setContextMenu(null);
+                    }}
+                  >
+                    <span>Duplicate Object</span>
+                  </button>
+                  <button
+                    className="slv-context-item"
+                    style={{ color: 'var(--danger)' }}
+                    onClick={() => {
+                      useProjectStore
+                        .getState()
+                        .deleteObjects([contextMenu.hitObjectId!]);
+                      useUIStore.getState().clearSelection();
+                      setContextMenu(null);
+                    }}
+                  >
+                    <span>Delete Object</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
       </div>
+
+      {/* Dual View Docked Split Divider + Free 3D View Sub-Pane */}
+      {showDockedFreeView && (
+        <>
+          <div
+            className={`slv-splitter-v ${draggingDualSplit ? 'dragging' : ''}`}
+            onPointerDown={startResizeDualSplit}
+            data-testid="splitter-dual-view"
+          />
+          <div
+            style={{
+              flex: '1 1 0',
+              minWidth: 180,
+              height: '100%',
+              display: 'flex',
+              overflow: 'hidden',
+            }}
+          >
+            <FreeViewViewport />
+          </div>
+        </>
+      )}
     </main>
   );
 };

@@ -1,6 +1,8 @@
 import {
   ActionPoint,
   AnimationClip,
+  CameraClip,
+  CameraNode,
   KeyframeNode,
   PropertyChannel,
   SceneObject,
@@ -13,6 +15,11 @@ import {
   evaluatePeriodicWaveform,
   interpolateHexColor,
 } from '@shared/math/easing';
+import {
+  getDefaultCameraNode,
+  interpolateCameraNodes,
+  resolveEffectiveObjectSpace,
+} from '@shared/math/math3d';
 
 export interface AnimatablePropertyMeta {
   path: string;
@@ -36,6 +43,7 @@ export const ANIMATABLE_PROPERTIES: AnimatablePropertyMeta[] = [
   { path: 'transform.rz', label: 'Rotation Rz', group: 'Transform', unit: '°', step: 1 },
   { path: 'transform.scaleX', label: 'Scale X', group: 'Transform', step: 0.05, min: 0.01 },
   { path: 'transform.scaleY', label: 'Scale Y', group: 'Transform', step: 0.05, min: 0.01 },
+  { path: 'transform.scaleZ', label: 'Scale Z', group: 'Transform', step: 0.05, min: 0.01 },
   { path: 'cornerRadius', label: 'Corner Radius', group: 'Geometry', unit: 'px', step: 1, min: 0 },
   { path: 'material.opacity', label: 'Opacity', group: 'Material', step: 0.02, min: 0, max: 1 },
   { path: 'material.fill.color', label: 'Fill Color', group: 'Material', step: 1, isColor: true },
@@ -75,11 +83,36 @@ export interface PlaybackEvaluationState {
   releaseTransition: DynamicReleaseSnapshot | null;
 }
 
+export type CameraTransitionType = CameraClip['transitionIn']['type'];
+export type CameraTransitionDirection = 'left' | 'right' | 'up' | 'down';
+
+export interface ActiveCameraTransition {
+  type: CameraTransitionType;
+  fromCameraId: string;
+  toCameraId: string;
+  fromCamera: CameraNode;
+  toCamera: CameraNode;
+  rawProgress: number;
+  easedProgress: number;
+  direction: CameraTransitionDirection;
+  clipId: string;
+}
+
+export interface EvaluatedCameraState {
+  activeCameraId: string | null;
+  activeClipId: string | null;
+  resolvedCamera: CameraNode;
+  transition: ActiveCameraTransition | null;
+}
+
 export interface EvaluatedSceneSnapshot {
   timelineTime: number;
   objects: Record<string, SceneObject>;
   activeObjectIds: Set<string>;
   activeCameraId: string | null;
+  cameraEvaluation: EvaluatedCameraState;
+  activeTrackIdByObjId: Record<string, string>;
+  effectiveSpaceByObjId: Record<string, 'world' | 'hud'>;
 }
 
 export function createInitialPlaybackEvaluationState(
@@ -728,9 +761,156 @@ function resolveSingleObjectProperty(params: {
 }
 
 /**
+ * Resolves the active CameraNode and any active camera transition (all 9 transition types:
+ * cut, spatial3d, crossfade, slide, push, wipe, zoomBlur, dipToBlack, dipToWhite).
+ */
+export function evaluateCameraStateAtTime(
+  project: SlivieProject,
+  queryTime: number,
+  visibleTrackSet?: Set<string>,
+  trackRankMap?: Map<string, number>,
+): EvaluatedCameraState {
+  const rankMap = trackRankMap ?? new Map<string, number>();
+  const visSet = visibleTrackSet ?? new Set<string>();
+  if (!trackRankMap || !visibleTrackSet) {
+    project.tracks.forEach((trk, idx) => {
+      rankMap.set(trk.id, idx);
+      if (isTrackEffectivelyVisible(trk.id, project.tracks)) {
+        visSet.add(trk.id);
+      }
+    });
+  }
+
+  const defaultCamId = project.cameras['cam_main']
+    ? 'cam_main'
+    : (Object.keys(project.cameras)[0] ?? null);
+  const defaultCam = defaultCamId
+    ? project.cameras[defaultCamId]
+    : getDefaultCameraNode(project.settings.width, project.settings.height);
+
+  const visibleCameraClips: CameraClip[] = [];
+  for (const clip of Object.values(project.clips)) {
+    if (
+      clip.kind === 'camera' &&
+      visSet.has(clip.trackId) &&
+      Boolean(project.cameras[clip.cameraId])
+    ) {
+      visibleCameraClips.push(clip);
+    }
+  }
+
+  // Find clips covering queryTime, prioritizing strictly-active clips over clips at their exact end boundary
+  const coveringClips = visibleCameraClips.filter(
+    (c) =>
+      queryTime >= c.startTime - 1e-4 &&
+      queryTime <= c.startTime + c.duration + 1e-4,
+  );
+
+  if (coveringClips.length === 0) {
+    return {
+      activeCameraId: defaultCamId,
+      activeClipId: null,
+      resolvedCamera: defaultCam,
+      transition: null,
+    };
+  }
+
+  const strictlyActive = coveringClips.filter(
+    (c) => queryTime < c.startTime + c.duration - 1e-4,
+  );
+  const pool = strictlyActive.length > 0 ? strictlyActive : coveringClips;
+
+  pool.sort((a, b) => {
+    const rankA = rankMap.get(a.trackId) ?? 999;
+    const rankB = rankMap.get(b.trackId) ?? 999;
+    if (rankA !== rankB) return rankA - rankB;
+    return b.startTime - a.startTime;
+  });
+
+  const activeClip = pool[0];
+  const toCamera = project.cameras[activeClip.cameraId] ?? defaultCam;
+
+  // Locate preceding camera clip (for transitionIn source camera)
+  const precedingClips = visibleCameraClips.filter(
+    (c) => c.id !== activeClip.id && c.startTime < activeClip.startTime - 1e-4,
+  );
+
+  let fromCamera: CameraNode | null = null;
+  if (precedingClips.length > 0) {
+    const overlappingPrev = precedingClips.filter(
+      (c) => c.startTime + c.duration >= activeClip.startTime - 1e-3,
+    );
+    if (overlappingPrev.length > 0) {
+      overlappingPrev.sort((a, b) => {
+        const rankA = rankMap.get(a.trackId) ?? 999;
+        const rankB = rankMap.get(b.trackId) ?? 999;
+        if (rankA !== rankB) return rankA - rankB;
+        return b.startTime - a.startTime;
+      });
+      fromCamera = project.cameras[overlappingPrev[0].cameraId] ?? defaultCam;
+    } else {
+      precedingClips.sort(
+        (a, b) => b.startTime + b.duration - (a.startTime + a.duration),
+      );
+      fromCamera = project.cameras[precedingClips[0].cameraId] ?? defaultCam;
+    }
+  } else if (activeClip.startTime > 1e-4) {
+    // No explicit preceding clip, so transition from default Main Camera
+    fromCamera = defaultCam;
+  }
+
+  const transSpec = activeClip.transitionIn;
+  const transDur =
+    transSpec.type === 'cut'
+      ? 0
+      : Math.max(0, Math.min(activeClip.duration, transSpec.duration));
+  const elapsed = queryTime - activeClip.startTime;
+
+  if (
+    fromCamera &&
+    transDur > 1e-5 &&
+    elapsed >= -1e-5 &&
+    elapsed < transDur - 1e-5
+  ) {
+    const rawProgress = Math.max(0, Math.min(1, elapsed / transDur));
+    const easedProgress = evaluateEasing(transSpec.easing, rawProgress);
+    const direction = transSpec.direction ?? 'left';
+
+    const resolvedCamera =
+      transSpec.type === 'spatial3d'
+        ? interpolateCameraNodes(fromCamera, toCamera, easedProgress)
+        : toCamera;
+
+    return {
+      activeCameraId: activeClip.cameraId,
+      activeClipId: activeClip.id,
+      resolvedCamera,
+      transition: {
+        type: transSpec.type,
+        fromCameraId: fromCamera.id,
+        toCameraId: toCamera.id,
+        fromCamera,
+        toCamera,
+        rawProgress,
+        easedProgress,
+        direction,
+        clipId: activeClip.id,
+      },
+    };
+  }
+
+  return {
+    activeCameraId: activeClip.cameraId,
+    activeClipId: activeClip.id,
+    resolvedCamera: toCamera,
+    transition: null,
+  };
+}
+
+/**
  * Evaluates the entire SlivieProject at a given PlaybackEvaluationState, returning
  * resolved SceneObjects (preserving parent-local coordinate conventions), active object IDs,
- * and active camera ID.
+ * effective space (world vs HUD), and active camera / transition state.
  */
 export function evaluateProjectAtState(
   project: SlivieProject,
@@ -752,34 +932,17 @@ export function evaluateProjectAtState(
   const toIndex = new Map<string, Map<string, ClipChannelEntry[]>>();
   const byIndex = new Map<string, Map<string, ClipChannelEntry[]>>();
 
-  // Track active ObjectClips & CameraClips
+  // Track active ObjectClips
   const objectClipsByObj = new Map<
     string,
     Array<{ trackId: string; startTime: number; duration: number }>
   >();
-  let activeCameraId: string | null = Object.keys(project.cameras)[0] ?? null;
-  let bestCameraTrackRank = Infinity;
 
   for (const clip of Object.values(project.clips)) {
     if (clip.kind === 'object') {
       const arr = objectClipsByObj.get(clip.objectId) ?? [];
       arr.push(clip);
       objectClipsByObj.set(clip.objectId, arr);
-      continue;
-    }
-
-    if (clip.kind === 'camera') {
-      if (!visibleTrackSet.has(clip.trackId)) continue;
-      if (
-        state.currentTime >= clip.startTime - 1e-4 &&
-        state.currentTime <= clip.startTime + clip.duration + 1e-4
-      ) {
-        const rank = trackRankMap.get(clip.trackId) ?? 999;
-        if (rank <= bestCameraTrackRank) {
-          bestCameraTrackRank = rank;
-          activeCameraId = clip.cameraId;
-        }
-      }
       continue;
     }
 
@@ -818,8 +981,16 @@ export function evaluateProjectAtState(
     }
   }
 
+  const cameraEvaluation = evaluateCameraStateAtTime(
+    project,
+    state.currentTime,
+    visibleTrackSet,
+    trackRankMap,
+  );
+
   const evaluatedObjects: Record<string, SceneObject> = {};
   const activeObjectIds = new Set<string>();
+  const activeTrackIdMap = new Map<string, string>();
 
   for (const [objId, baseObj] of Object.entries(project.objects)) {
     const objToProps = toIndex.get(objId);
@@ -881,29 +1052,68 @@ export function evaluateProjectAtState(
 
     evaluatedObjects[objId] = resolvedObj;
 
-    if (resolvedObj.visible) {
-      const objClips = objectClipsByObj.get(objId);
-      if (!objClips || objClips.length === 0) {
-        activeObjectIds.add(objId);
-      } else {
-        const anyActiveClip = objClips.some(
-          (c) =>
-            visibleTrackSet.has(c.trackId) &&
-            state.currentTime >= c.startTime - 1e-4 &&
-            state.currentTime <= c.startTime + c.duration + 1e-4,
-        );
-        if (anyActiveClip) {
-          activeObjectIds.add(objId);
+    const objClips = objectClipsByObj.get(objId);
+    if (objClips && objClips.length > 0) {
+      // Pick active clip with highest track priority (smallest rank)
+      let bestTrackId: string | null = null;
+      let bestRank = Infinity;
+      let fallbackTrackId: string | null = null;
+      let fallbackRank = Infinity;
+
+      for (const c of objClips) {
+        if (!visibleTrackSet.has(c.trackId)) continue;
+        const r = trackRankMap.get(c.trackId) ?? 999;
+        if (r < fallbackRank) {
+          fallbackRank = r;
+          fallbackTrackId = c.trackId;
+        }
+        if (
+          state.currentTime >= c.startTime - 1e-4 &&
+          state.currentTime <= c.startTime + c.duration + 1e-4
+        ) {
+          if (r < bestRank) {
+            bestRank = r;
+            bestTrackId = c.trackId;
+          }
         }
       }
+
+      if (bestTrackId) {
+        activeTrackIdMap.set(objId, bestTrackId);
+        if (resolvedObj.visible) {
+          activeObjectIds.add(objId);
+        }
+      } else if (fallbackTrackId) {
+        activeTrackIdMap.set(objId, fallbackTrackId);
+      }
+    } else if (resolvedObj.visible) {
+      activeObjectIds.add(objId);
     }
+  }
+
+  const activeTrackIdByObjId: Record<string, string> = {};
+  const effectiveSpaceByObjId: Record<string, 'world' | 'hud'> = {};
+  for (const [objId, obj] of Object.entries(evaluatedObjects)) {
+    const tid = activeTrackIdMap.get(objId);
+    if (tid) {
+      activeTrackIdByObjId[objId] = tid;
+    }
+    effectiveSpaceByObjId[objId] = resolveEffectiveObjectSpace(
+      obj,
+      evaluatedObjects,
+      project,
+      activeTrackIdMap,
+    );
   }
 
   return {
     timelineTime: state.currentTime,
     objects: evaluatedObjects,
     activeObjectIds,
-    activeCameraId,
+    activeCameraId: cameraEvaluation.activeCameraId,
+    cameraEvaluation,
+    activeTrackIdByObjId,
+    effectiveSpaceByObjId,
   };
 }
 

@@ -110,13 +110,10 @@ precision highp float;
 // Unit quad [-0.5 .. 0.5]
 layout(location = 0) in vec2 a_unitPos;
 
-uniform vec2 u_canvasSize;
 uniform vec2 u_objSize;
 uniform float u_padPx;
-// 2D world affine matrix [a, b, c, d, tx, ty]
-uniform vec2 u_matCol0; // (a, b)
-uniform vec2 u_matCol1; // (c, d)
-uniform vec2 u_matTrans; // (tx, ty)
+// Full 3D Model-View-Projection matrix (Perspective for World space, Orthographic for HUD space)
+uniform mat4 u_mvpMat;
 
 out vec2 v_localPx;
 out vec2 v_localUv;
@@ -126,13 +123,9 @@ void main() {
   v_localPx = a_unitPos * expandedSize;
   v_localUv = (v_localPx / max(vec2(1.0), u_objSize)) + vec2(0.5);
 
-  vec2 worldPx = u_matCol0 * v_localPx.x + u_matCol1 * v_localPx.y + u_matTrans;
-
-  // Convert canvas space (0..W left-to-right, 0..H top-to-bottom) to WebGL NDC (-1..1, Y up)
-  float ndcX = (worldPx.x / u_canvasSize.x) * 2.0 - 1.0;
-  float ndcY = 1.0 - (worldPx.y / u_canvasSize.y) * 2.0;
-
-  gl_Position = vec4(ndcX, ndcY, 0.0, 1.0);
+  // Convert local canvas coords (X right, Y down) to right-handed 3D local coords (X right, Y up, Z=0)
+  vec4 localPos3D = vec4(v_localPx.x, -v_localPx.y, 0.0, 1.0);
+  gl_Position = u_mvpMat * localPos3D;
 }
 `;
 
@@ -145,8 +138,8 @@ out vec4 outColor;
 
 uniform vec2 u_fboSize;
 uniform vec2 u_objSize;
-uniform vec2 u_matCol0;
-uniform vec2 u_matCol1;
+// Upper-left 3x3 of (View * Model) matrix for transforming local SDF normals into screen space
+uniform mat3 u_viewModelDirMat;
 
 // Stencil mask-only mode: 1 = discard outside silhouette
 uniform int u_stencilMaskOnly;
@@ -363,13 +356,14 @@ void main() {
     return;
   }
 
+  float aa = max(0.55, min(3.5, fwidth(dist) * 0.75));
   float strokeHalf = (u_strokeEnabled == 1) ? u_strokeWidth * 0.5 : 0.0;
-  float outerLimit = strokeHalf + 1.25;
+  float outerLimit = strokeHalf + max(1.25, aa + 0.5);
   if (dist > outerLimit) {
     discard;
   }
 
-  float fillMask = 1.0 - smoothstep(-0.75, 0.75, dist);
+  float fillMask = 1.0 - smoothstep(-aa, aa, dist);
   vec4 baseFill = evalBaseFill(v_localUv);
 
   vec3 compositedRgb = baseFill.rgb;
@@ -382,10 +376,9 @@ void main() {
     float dy = evalShapeSDF(v_localPx + vec2(0.0, eps)) - evalShapeSDF(v_localPx - vec2(0.0, eps));
     vec2 localNormal = normalize(vec2(dx, dy) + vec2(1e-6));
 
-    // Transform outward normal to canvas screen space (X right, Y down)
-    vec2 screenNormal = normalize(
-      u_matCol0 * localNormal.x + u_matCol1 * localNormal.y + vec2(1e-6)
-    );
+    // Transform outward normal through 3D View*Model into canvas screen space (X right, Y down)
+    vec3 viewDir = u_viewModelDirMat * vec3(localNormal.x, -localNormal.y, 0.0);
+    vec2 screenNormal = normalize(vec2(viewDir.x, -viewDir.y) + vec2(1e-6));
 
     float inward = max(0.0, -dist);
     float bevelW = max(1.0, u_bevelWidth);
@@ -447,7 +440,7 @@ void main() {
 
   if (u_strokeEnabled == 1 && u_strokeWidth > 0.0) {
     float strokeDist = abs(dist) - u_strokeWidth * 0.5;
-    float strokeMask = (1.0 - smoothstep(-0.75, 0.75, strokeDist)) * u_strokeColor.a * u_opacity;
+    float strokeMask = (1.0 - smoothstep(-aa, aa, strokeDist)) * u_strokeColor.a * u_opacity;
     // Composite stroke over fill
     float outA = strokeMask + finalAlpha * (1.0 - strokeMask);
     if (outA > 1e-5) {

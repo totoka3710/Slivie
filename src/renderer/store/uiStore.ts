@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import { DetachablePaneId } from '@shared/ipc/channels';
 import { SmartSnapGuide } from '@shared/math/geometry';
+import {
+  createDefaultFreeViewState,
+  FreeViewCameraState,
+} from '@shared/math/math3d';
 import { SlivieProject } from '@shared/schema/project';
 import {
   DynamicReleaseSnapshot,
@@ -11,7 +15,9 @@ import {
 
 export type ThemeMode = 'dark' | 'light';
 export type PreviewQuality = 'full' | 'half' | 'quarter';
-export type InspectorFocus = 'object' | 'clip' | 'actionPoint';
+export type ViewportMode = 'camera' | 'free' | 'dual';
+export type FreeViewPreset = 'iso' | 'front' | 'back' | 'top' | 'left' | 'right';
+export type InspectorFocus = 'object' | 'clip' | 'actionPoint' | 'camera';
 export type ActiveTool =
   | 'select'
   | 'hand'
@@ -35,6 +41,9 @@ export interface UIStoreState {
   theme: ThemeMode;
   activeTool: ActiveTool;
   gizmo3dEnabled: boolean;
+  viewportMode: ViewportMode;
+  freeViewCamera: FreeViewCameraState;
+  freeViewShowHud: boolean;
   previewQuality: PreviewQuality;
   effectBypass: boolean;
 
@@ -42,6 +51,7 @@ export interface UIStoreState {
   selectedObjectIds: string[];
   selectedClipIds: string[];
   selectedActionPointId: string | null;
+  selectedCameraId: string | null;
   inspectorFocus: InspectorFocus;
 
   // Timeline expanded keyframe / Bezier graph drawer
@@ -87,6 +97,14 @@ export interface UIStoreState {
   toggleTheme: () => void;
   setActiveTool: (tool: ActiveTool) => void;
   setGizmo3dEnabled: (enabled: boolean) => void;
+  setViewportMode: (mode: ViewportMode) => void;
+  updateFreeViewCamera: (patch: Partial<FreeViewCameraState>) => void;
+  resetFreeViewCamera: (
+    preset?: FreeViewPreset,
+    canvasW?: number,
+    canvasH?: number,
+  ) => void;
+  setFreeViewShowHud: (show: boolean) => void;
   setPreviewQuality: (quality: PreviewQuality) => void;
   toggleEffectBypass: () => void;
   setEffectBypass: (bypass: boolean) => void;
@@ -95,6 +113,7 @@ export interface UIStoreState {
   clearSelection: () => void;
   selectClips: (ids: string[], focusInspectorOnClip?: boolean) => void;
   selectActionPoint: (id: string | null, snapTime?: number) => void;
+  selectCamera: (cameraId: string | null) => void;
   setInspectorFocus: (focus: InspectorFocus) => void;
 
   setExpandedClipId: (clipId: string | null) => void;
@@ -133,9 +152,14 @@ export interface UIStoreState {
 
   applySyncedSelectionAndPlayback: (payload: {
     theme: ThemeMode;
+    gizmo3dEnabled: boolean;
+    viewportMode: ViewportMode;
+    freeViewCamera: FreeViewCameraState;
+    freeViewShowHud: boolean;
     selectedObjectIds: string[];
     selectedClipIds: string[];
     selectedActionPointId: string | null;
+    selectedCameraId: string | null;
     inspectorFocus: InspectorFocus;
     expandedClipId: string | null;
     apSnapAutoKeyframe: boolean;
@@ -165,12 +189,16 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
   theme: getInitialTheme(),
   activeTool: 'select',
   gizmo3dEnabled: false,
+  viewportMode: 'camera',
+  freeViewCamera: createDefaultFreeViewState(1920, 1080),
+  freeViewShowHud: false,
   previewQuality: 'full',
   effectBypass: false,
 
   selectedObjectIds: ['obj_demo_glass'],
   selectedClipIds: [],
   selectedActionPointId: null,
+  selectedCameraId: null,
   inspectorFocus: 'object',
 
   expandedClipId: null,
@@ -227,6 +255,56 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
 
   setActiveTool: (activeTool) => set({ activeTool }),
   setGizmo3dEnabled: (gizmo3dEnabled) => set({ gizmo3dEnabled }),
+  setViewportMode: (viewportMode) => set({ viewportMode }),
+  updateFreeViewCamera: (patch) =>
+    set((state) => ({
+      freeViewCamera: {
+        ...state.freeViewCamera,
+        ...patch,
+        pitch: Math.max(
+          -89,
+          Math.min(89, patch.pitch ?? state.freeViewCamera.pitch),
+        ),
+        distance: Math.max(
+          150,
+          Math.min(18000, patch.distance ?? state.freeViewCamera.distance),
+        ),
+        fov: Math.max(
+          15,
+          Math.min(140, patch.fov ?? state.freeViewCamera.fov),
+        ),
+      },
+    })),
+  resetFreeViewCamera: (preset = 'iso', canvasW = 1920, canvasH = 1080) =>
+    set(() => {
+      const base = createDefaultFreeViewState(canvasW, canvasH);
+      switch (preset) {
+        case 'front':
+          return {
+            freeViewCamera: { ...base, yaw: 0, pitch: 0, distance: 1600 },
+          };
+        case 'back':
+          return {
+            freeViewCamera: { ...base, yaw: 180, pitch: 0, distance: 1600 },
+          };
+        case 'top':
+          return {
+            freeViewCamera: { ...base, yaw: 0, pitch: 82, distance: 2200 },
+          };
+        case 'left':
+          return {
+            freeViewCamera: { ...base, yaw: -90, pitch: 8, distance: 2000 },
+          };
+        case 'right':
+          return {
+            freeViewCamera: { ...base, yaw: 90, pitch: 8, distance: 2000 },
+          };
+        case 'iso':
+        default:
+          return { freeViewCamera: base };
+      }
+    }),
+  setFreeViewShowHud: (freeViewShowHud) => set({ freeViewShowHud }),
   setPreviewQuality: (previewQuality) => set({ previewQuality }),
   toggleEffectBypass: () =>
     set((state) => ({ effectBypass: !state.effectBypass })),
@@ -238,6 +316,7 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
         return {
           selectedObjectIds: ids,
           selectedActionPointId: null,
+          selectedCameraId: null,
           inspectorFocus: 'object',
         };
       }
@@ -252,6 +331,7 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
       return {
         selectedObjectIds: Array.from(next),
         selectedActionPointId: null,
+        selectedCameraId: null,
         inspectorFocus: 'object',
       };
     }),
@@ -261,6 +341,7 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
       selectedObjectIds: [],
       selectedClipIds: [],
       selectedActionPointId: null,
+      selectedCameraId: null,
       inspectorFocus: 'object',
     }),
 
@@ -268,6 +349,7 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
     set((state) => ({
       selectedClipIds,
       selectedActionPointId: focusInspectorOnClip ? null : state.selectedActionPointId,
+      selectedCameraId: focusInspectorOnClip ? null : state.selectedCameraId,
       inspectorFocus: focusInspectorOnClip ? 'clip' : state.inspectorFocus,
     })),
 
@@ -275,6 +357,7 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
     set((state) => ({
       selectedActionPointId,
       selectedObjectIds: selectedActionPointId ? [] : state.selectedObjectIds,
+      selectedCameraId: selectedActionPointId ? null : state.selectedCameraId,
       inspectorFocus: selectedActionPointId ? 'actionPoint' : 'object',
       ...(snapTime !== undefined
         ? {
@@ -286,6 +369,13 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
             releaseTransition: null,
           }
         : {}),
+    })),
+
+  selectCamera: (selectedCameraId) =>
+    set((state) => ({
+      selectedCameraId,
+      selectedActionPointId: selectedCameraId ? null : state.selectedActionPointId,
+      inspectorFocus: selectedCameraId ? 'camera' : 'object',
     })),
 
   setInspectorFocus: (inspectorFocus) => set({ inspectorFocus }),
@@ -452,9 +542,14 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
     }
     set({
       theme: payload.theme,
+      gizmo3dEnabled: payload.gizmo3dEnabled,
+      viewportMode: payload.viewportMode,
+      freeViewCamera: payload.freeViewCamera,
+      freeViewShowHud: payload.freeViewShowHud,
       selectedObjectIds: payload.selectedObjectIds,
       selectedClipIds: payload.selectedClipIds,
       selectedActionPointId: payload.selectedActionPointId,
+      selectedCameraId: payload.selectedCameraId,
       inspectorFocus: payload.inspectorFocus,
       expandedClipId: payload.expandedClipId,
       apSnapAutoKeyframe: payload.apSnapAutoKeyframe,

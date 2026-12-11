@@ -8,6 +8,7 @@ import {
 import { TopToolbar } from './components/toolbar/TopToolbar';
 import { LeftPane } from './components/left-pane/LeftPane';
 import { ViewportPane } from './components/viewport/ViewportPane';
+import { FreeViewViewport } from './components/viewport/FreeViewViewport';
 import { InspectorPane } from './components/inspector/InspectorPane';
 import { TimelinePane } from './components/timeline/TimelinePane';
 import { WorkspaceDialogs } from './components/dialogs/WorkspaceDialogs';
@@ -192,6 +193,7 @@ export const App: React.FC = () => {
         {windowParams.pane === 'left' && <LeftPane isFloatingWindow />}
         {windowParams.pane === 'inspector' && <InspectorPane isFloatingWindow />}
         {windowParams.pane === 'timeline' && <TimelinePane isFloatingWindow />}
+        {windowParams.pane === 'viewport-free' && <FreeViewViewport isFloatingWindow />}
         <WorkspaceDialogs />
       </div>
     );

@@ -15,6 +15,7 @@ import {
   AudioClip,
   BezierEasingSpec,
   CameraClip,
+  CameraNode,
   createAnimationClip,
   createAudioClip,
   createCameraClip,
@@ -313,10 +314,26 @@ export interface ProjectStoreState {
     transactionKey?: string,
   ) => void;
 
-  addCameraNode: (name?: string) => string;
+  addCameraNode: (
+    name?: string,
+    initialPatch?: Partial<Omit<CameraNode, 'id' | 'name'>>,
+  ) => string;
+  updateCameraNode: (
+    cameraId: string,
+    patch: Partial<Omit<CameraNode, 'id'>>,
+    transactionKey?: string,
+  ) => void;
+  deleteCameraNode: (cameraId: string) => boolean;
+  duplicateCameraNode: (cameraId: string) => string | null;
   addCameraClip: (
     cameraId?: string,
-    options?: { trackId?: string; startTime?: number; duration?: number },
+    options?: {
+      trackId?: string;
+      startTime?: number;
+      duration?: number;
+      transitionType?: CameraClip['transitionIn']['type'];
+      transitionDuration?: number;
+    },
   ) => string;
   updateCameraClip: (
     clipId: string,
@@ -1725,11 +1742,13 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
     );
   },
 
-  addCameraNode: (name) => {
+  addCameraNode: (name, initialPatch) => {
     const state = get();
     const count = Object.keys(state.project.cameras).length + 1;
     const id = createId('cam');
     get().mutateProject('Add Camera', (draft) => {
+      const fov =
+        (2 * Math.atan((draft.settings.height * 0.5) / 1000) * 180) / Math.PI;
       draft.cameras[id] = {
         id,
         name: name ?? `Camera ${count}`,
@@ -1739,9 +1758,70 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
         rx: 0,
         ry: 0,
         rz: 0,
-        fov: 53.13010235,
+        fov,
         near: 10,
         far: 10000,
+        ...initialPatch,
+      };
+    });
+    return id;
+  },
+
+  updateCameraNode: (cameraId, patch, txKey) => {
+    get().mutateProject(
+      'Update Camera Properties',
+      (draft) => {
+        const cam = draft.cameras[cameraId];
+        if (!cam) return;
+        if (patch.name !== undefined) cam.name = patch.name;
+        if (patch.x !== undefined && Number.isFinite(patch.x)) cam.x = patch.x;
+        if (patch.y !== undefined && Number.isFinite(patch.y)) cam.y = patch.y;
+        if (patch.z !== undefined && Number.isFinite(patch.z)) cam.z = patch.z;
+        if (patch.rx !== undefined && Number.isFinite(patch.rx)) cam.rx = patch.rx;
+        if (patch.ry !== undefined && Number.isFinite(patch.ry)) cam.ry = patch.ry;
+        if (patch.rz !== undefined && Number.isFinite(patch.rz)) cam.rz = patch.rz;
+        if (patch.fov !== undefined && Number.isFinite(patch.fov)) {
+          cam.fov = Math.max(5, Math.min(165, patch.fov));
+        }
+        if (patch.near !== undefined && Number.isFinite(patch.near)) {
+          cam.near = Math.max(1, Math.min(cam.far - 10, patch.near));
+        }
+        if (patch.far !== undefined && Number.isFinite(patch.far)) {
+          cam.far = Math.max(cam.near + 10, Math.min(100000, patch.far));
+        }
+      },
+      txKey,
+    );
+  },
+
+  deleteCameraNode: (cameraId) => {
+    const state = get();
+    const camIds = Object.keys(state.project.cameras);
+    if (camIds.length <= 1 || !state.project.cameras[cameraId]) {
+      return false;
+    }
+    const fallbackId = camIds.find((id) => id !== cameraId)!;
+    get().mutateProject('Delete Camera', (draft) => {
+      delete draft.cameras[cameraId];
+      for (const clip of Object.values(draft.clips)) {
+        if (clip.kind === 'camera' && clip.cameraId === cameraId) {
+          clip.cameraId = fallbackId;
+        }
+      }
+    });
+    return true;
+  },
+
+  duplicateCameraNode: (cameraId) => {
+    const state = get();
+    const orig = state.project.cameras[cameraId];
+    if (!orig) return null;
+    const id = createId('cam');
+    get().mutateProject('Duplicate Camera', (draft) => {
+      draft.cameras[id] = {
+        ...structuredClone(orig),
+        id,
+        name: `${orig.name} Copy`,
       };
     });
     return id;
@@ -1761,6 +1841,8 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
       cameraId: resolvedCamId,
       startTime: options.startTime ?? 0,
       duration: options.duration ?? 3,
+      transitionType: options.transitionType,
+      transitionDuration: options.transitionDuration,
     });
 
     get().mutateProject('Add Camera Clip', (draft) => {

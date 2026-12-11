@@ -19,6 +19,7 @@ import { BUILTIN_MATERIAL_PRESETS } from '@shared/schema/presets';
 import {
   AnimationClip,
   CameraClip,
+  CameraNode,
   FillSpec,
   ShapePrimitive,
 } from '@shared/schema/project';
@@ -41,6 +42,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
   const selectedObjectIds = useUIStore((s) => s.selectedObjectIds);
   const selectedClipIds = useUIStore((s) => s.selectedClipIds);
   const selectedActionPointId = useUIStore((s) => s.selectedActionPointId);
+  const selectedCameraId = useUIStore((s) => s.selectedCameraId);
   const inspectorFocus = useUIStore((s) => s.inspectorFocus);
   const currentTime = useUIStore((s) => s.currentTime);
   const playbackMode = useUIStore((s) => s.playbackMode);
@@ -86,6 +88,10 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
 
   const selectedAp = selectedActionPointId
     ? project.actionPoints.find((a) => a.id === selectedActionPointId)
+    : undefined;
+
+  const selectedCamera = selectedCameraId
+    ? project.cameras[selectedCameraId]
     : undefined;
 
   const nonGroupTracks = useMemo(
@@ -134,17 +140,305 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
   };
 
   // Determine which panel should be displayed
+  const showCameraPanel =
+    Boolean(selectedCamera) && inspectorFocus === 'camera';
+
   const showActionPointPanel =
+    !showCameraPanel &&
     Boolean(selectedAp) &&
     (inspectorFocus === 'actionPoint' || (!selectedObj && !selectedClip));
 
   const showClipPanel =
+    !showCameraPanel &&
     !showActionPointPanel &&
     Boolean(selectedClip) &&
     (inspectorFocus === 'clip' || !selectedObj);
 
   const showObjectPanel =
-    !showActionPointPanel && !showClipPanel && Boolean(selectedObj);
+    !showCameraPanel &&
+    !showActionPointPanel &&
+    !showClipPanel &&
+    Boolean(selectedObj);
+
+  const renderCameraNodeEditor = (
+    cam: CameraNode,
+    embeddedInClip = false,
+  ): React.ReactNode => {
+    const canDelete = Object.keys(project.cameras).length > 1;
+    const defaultFov =
+      (2 * Math.atan((project.settings.height * 0.5) / 1000) * 180) / Math.PI;
+    return (
+      <div
+        className="slv-section"
+        data-testid={
+          embeddedInClip ? 'inspector-clip-camera-node' : 'inspector-camera-node'
+        }
+      >
+        <div className="slv-section-header">
+          <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+            <Video size={12} />
+            <span>{embeddedInClip ? 'Camera 3D Pose & Lens' : '3D Camera'}</span>
+          </span>
+          <span className="slv-badge slv-badge-glass">
+            {evaluatedScene.cameraEvaluation.activeCameraId === cam.id
+              ? 'ACTIVE'
+              : 'CAMERA'}
+          </span>
+        </div>
+        <div className="slv-section-content">
+          <input
+            className="slv-input"
+            value={cam.name}
+            onChange={(e) =>
+              useProjectStore
+                .getState()
+                .updateCameraNode(cam.id, { name: e.target.value })
+            }
+            data-testid="input-camera-name"
+          />
+
+          <div
+            style={{
+              fontSize: 10.5,
+              fontWeight: 600,
+              color: 'var(--text-secondary)',
+            }}
+          >
+            Position (3D World)
+          </div>
+          <div className="slv-grid-3">
+            <ScrubNumberInput
+              label="X"
+              value={cam.x}
+              step={5}
+              onChange={(x, tx) =>
+                useProjectStore.getState().updateCameraNode(cam.id, { x }, tx)
+              }
+              testId="scrub-cam-x"
+            />
+            <ScrubNumberInput
+              label="Y"
+              value={cam.y}
+              step={5}
+              onChange={(y, tx) =>
+                useProjectStore.getState().updateCameraNode(cam.id, { y }, tx)
+              }
+              testId="scrub-cam-y"
+            />
+            <ScrubNumberInput
+              label="Z"
+              value={cam.z}
+              step={10}
+              onChange={(z, tx) =>
+                useProjectStore.getState().updateCameraNode(cam.id, { z }, tx)
+              }
+              testId="scrub-cam-z"
+            />
+          </div>
+
+          <div
+            style={{
+              fontSize: 10.5,
+              fontWeight: 600,
+              color: 'var(--text-secondary)',
+            }}
+          >
+            Rotation (Pitch / Yaw / Roll)
+          </div>
+          <div className="slv-grid-3">
+            <ScrubNumberInput
+              label="Rx"
+              value={cam.rx}
+              step={1}
+              unit="°"
+              onChange={(rx, tx) =>
+                useProjectStore.getState().updateCameraNode(cam.id, { rx }, tx)
+              }
+              testId="scrub-cam-rx"
+            />
+            <ScrubNumberInput
+              label="Ry"
+              value={cam.ry}
+              step={1}
+              unit="°"
+              onChange={(ry, tx) =>
+                useProjectStore.getState().updateCameraNode(cam.id, { ry }, tx)
+              }
+              testId="scrub-cam-ry"
+            />
+            <ScrubNumberInput
+              label="Rz"
+              value={cam.rz}
+              step={1}
+              unit="°"
+              onChange={(rz, tx) =>
+                useProjectStore.getState().updateCameraNode(cam.id, { rz }, tx)
+              }
+              testId="scrub-cam-rz"
+            />
+          </div>
+
+          <div
+            style={{
+              fontSize: 10.5,
+              fontWeight: 600,
+              color: 'var(--text-secondary)',
+            }}
+          >
+            Lens & Frustum
+          </div>
+          <div className="slv-grid-3">
+            <ScrubNumberInput
+              label="FOV"
+              value={cam.fov}
+              min={5}
+              max={165}
+              step={0.5}
+              decimals={1}
+              unit="°"
+              onChange={(fov, tx) =>
+                useProjectStore.getState().updateCameraNode(cam.id, { fov }, tx)
+              }
+              testId="scrub-cam-fov"
+            />
+            <ScrubNumberInput
+              label="Near"
+              value={cam.near}
+              min={1}
+              max={5000}
+              step={5}
+              decimals={0}
+              onChange={(near, tx) =>
+                useProjectStore.getState().updateCameraNode(cam.id, { near }, tx)
+              }
+              testId="scrub-cam-near"
+            />
+            <ScrubNumberInput
+              label="Far"
+              value={cam.far}
+              min={100}
+              max={100000}
+              step={100}
+              decimals={0}
+              onChange={(far, tx) =>
+                useProjectStore.getState().updateCameraNode(cam.id, { far }, tx)
+              }
+              testId="scrub-cam-far"
+            />
+          </div>
+
+          <div
+            style={{
+              fontSize: 10.5,
+              fontWeight: 600,
+              color: 'var(--text-secondary)',
+            }}
+          >
+            Quick Camera Presets
+          </div>
+          <div className="slv-grid-2">
+            <button
+              className="slv-btn"
+              style={{ height: 24, fontSize: 10.5 }}
+              onClick={() =>
+                useProjectStore.getState().updateCameraNode(cam.id, {
+                  x: project.settings.width * 0.5,
+                  y: project.settings.height * 0.5,
+                  z: 1000,
+                  rx: 0,
+                  ry: 0,
+                  rz: 0,
+                  fov: defaultFov,
+                })
+              }
+              data-testid="btn-cam-preset-front"
+            >
+              Front (2D Match)
+            </button>
+            <button
+              className="slv-btn"
+              style={{ height: 24, fontSize: 10.5 }}
+              onClick={() =>
+                useProjectStore.getState().updateCameraNode(cam.id, {
+                  x: project.settings.width * 0.5,
+                  y: project.settings.height * 0.5,
+                  z: -1000,
+                  rx: 0,
+                  ry: 180,
+                  rz: 0,
+                  fov: defaultFov,
+                })
+              }
+              data-testid="btn-cam-preset-rear"
+            >
+              Rear (Backface)
+            </button>
+            <button
+              className="slv-btn"
+              style={{ height: 24, fontSize: 10.5 }}
+              onClick={() =>
+                useProjectStore.getState().updateCameraNode(cam.id, {
+                  x: project.settings.width * 0.5 + 580,
+                  y: project.settings.height * 0.5 - 160,
+                  z: 900,
+                  rx: -9,
+                  ry: 33,
+                  rz: 0,
+                })
+              }
+              data-testid="btn-cam-preset-angle"
+            >
+              3/4 Angle
+            </button>
+            <button
+              className="slv-btn"
+              style={{ height: 24, fontSize: 10.5 }}
+              onClick={() =>
+                useProjectStore.getState().updateCameraNode(cam.id, {
+                  z: 520,
+                })
+              }
+              data-testid="btn-cam-preset-zoom"
+            >
+              Close Zoom
+            </button>
+          </div>
+
+          {!embeddedInClip && (
+            <div className="slv-row">
+              <button
+                className="slv-btn slv-btn-primary"
+                style={{ flex: 1 }}
+                onClick={() => {
+                  const cid = useProjectStore
+                    .getState()
+                    .addCameraClip(cam.id, { startTime: currentTime });
+                  useUIStore.getState().selectClips([cid], true);
+                }}
+                data-testid="btn-cam-add-clip"
+              >
+                <Plus size={12} />
+                <span>Add Clip at Playhead</span>
+              </button>
+              <button
+                className="slv-btn slv-btn-danger"
+                disabled={!canDelete}
+                onClick={() => {
+                  if (useProjectStore.getState().deleteCameraNode(cam.id)) {
+                    useUIStore.getState().selectCamera(null);
+                  }
+                }}
+                title="Delete Camera"
+                data-testid="btn-delete-camera"
+              >
+                <Trash2 size={12} />
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   const linkedAnimationsForSelectedObj = useMemo(() => {
     if (!selectedObj) return [];
@@ -192,6 +486,11 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
       )}
 
       <div className="slv-pane-body">
+        {/* ================================================================ */}
+        {/* 0. Selected 3D Camera Node Inspector                             */}
+        {/* ================================================================ */}
+        {showCameraPanel && selectedCamera && renderCameraNodeEditor(selectedCamera, false)}
+
         {/* ================================================================ */}
         {/* 1. Action Point & Method ② Timeline Waiting Loop Inspector       */}
         {/* ================================================================ */}
@@ -1479,6 +1778,13 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
               </div>
             )}
 
+            {selectedClip.kind === 'camera' &&
+              project.cameras[selectedClip.cameraId] &&
+              renderCameraNodeEditor(
+                project.cameras[selectedClip.cameraId],
+                true,
+              )}
+
             {/* 2D. Object Clip Timing Inspector */}
             {selectedClip.kind === 'object' && (
               <div className="slv-section" data-testid="inspector-object-clip">
@@ -1547,7 +1853,10 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
         {/* ================================================================ */}
         {/* 3. Canvas Default Inspector when nothing is selected             */}
         {/* ================================================================ */}
-        {!showActionPointPanel && !showClipPanel && !showObjectPanel && (
+        {!showCameraPanel &&
+          !showActionPointPanel &&
+          !showClipPanel &&
+          !showObjectPanel && (
           <div className="slv-section" data-testid="inspector-canvas-empty">
             <div className="slv-section-header">
               <span>Canvas Overview</span>
@@ -1650,6 +1959,23 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     <option value="hud">HUD Space (Screen Fixed)</option>
                   </select>
                 </div>
+                {evaluatedScene.effectiveSpaceByObjId[selectedObj.id] !==
+                  selectedObj.space && (
+                  <div
+                    style={{
+                      fontSize: 10,
+                      color: 'var(--success)',
+                      textAlign: 'right',
+                    }}
+                    data-testid="text-effective-space-override"
+                  >
+                    Effective Space:{' '}
+                    {evaluatedScene.effectiveSpaceByObjId[
+                      selectedObj.id
+                    ]?.toUpperCase()}{' '}
+                    (via Track / Parent)
+                  </div>
+                )}
 
                 <label className="slv-row" style={{ cursor: 'pointer' }}>
                   <span>Clip Content (Mask Children)</span>
@@ -1907,9 +2233,9 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                   />
                 </div>
 
-                <div className="slv-grid-2">
+                <div className="slv-grid-3">
                   <ScrubNumberInput
-                    label="Scale X"
+                    label="Sx"
                     value={evaluatedObj.transform.scaleX}
                     min={0.05}
                     max={20}
@@ -1926,9 +2252,10 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                           tx,
                         )
                     }
+                    testId="scrub-transform-scale-x"
                   />
                   <ScrubNumberInput
-                    label="Scale Y"
+                    label="Sy"
                     value={evaluatedObj.transform.scaleY}
                     min={0.05}
                     max={20}
@@ -1945,8 +2272,75 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                           tx,
                         )
                     }
+                    testId="scrub-transform-scale-y"
+                  />
+                  <ScrubNumberInput
+                    label="Sz"
+                    value={evaluatedObj.transform.scaleZ}
+                    min={0.05}
+                    max={20}
+                    step={0.05}
+                    decimals={2}
+                    onChange={(scaleZ, tx) =>
+                      useProjectStore
+                        .getState()
+                        .applyTransformAtPlayhead(
+                          selectedObj.id,
+                          { scaleZ },
+                          currentTime,
+                          apSnapAutoKeyframe,
+                          tx,
+                        )
+                    }
+                    testId="scrub-transform-scale-z"
                   />
                 </div>
+              </div>
+            </div>
+
+            {/* 3D Depth & Backface Control (SPEC.md §4.2) */}
+            <div className="slv-section" data-testid="section-render3d-options">
+              <div className="slv-section-header">
+                <span>3D Backface & Coplanar Depth</span>
+                <span className="slv-badge slv-badge-glass">3D</span>
+              </div>
+              <div className="slv-section-content">
+                <div className="slv-row">
+                  <span>Backface Display</span>
+                  <select
+                    className="slv-select"
+                    value={selectedObj.render3d.backfaceMode}
+                    onChange={(e) =>
+                      useProjectStore.getState().updateObjectMeta(selectedObj.id, {
+                        render3d: {
+                          ...selectedObj.render3d,
+                          backfaceMode: e.target.value as 'mirror' | 'cull',
+                        },
+                      })
+                    }
+                    data-testid="select-backface-mode"
+                  >
+                    <option value="mirror">Mirror (鏡像表示)</option>
+                    <option value="cull">Backface Cull (裏面非表示)</option>
+                  </select>
+                </div>
+
+                <label className="slv-row" style={{ cursor: 'pointer' }}>
+                  <span>Auto-Flip Coplanar Order</span>
+                  <input
+                    type="checkbox"
+                    checked={selectedObj.render3d.autoFlipCoplanarOrder}
+                    onChange={(e) =>
+                      useProjectStore.getState().updateObjectMeta(selectedObj.id, {
+                        render3d: {
+                          ...selectedObj.render3d,
+                          autoFlipCoplanarOrder: e.target.checked,
+                        },
+                      })
+                    }
+                    data-testid="checkbox-auto-flip-coplanar"
+                  />
+                </label>
               </div>
             </div>
 

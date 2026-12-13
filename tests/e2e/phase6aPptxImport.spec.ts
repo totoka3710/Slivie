@@ -92,7 +92,7 @@ test.describe('Phase 6A Electron App: .pptx OOXML Import, Morph Unification, Sma
     // Slides & Timeline Tab + Interactive Playhead Seek Button
     await mainWin.getByTestId('tab-report-slides').click();
     await expect(mainWin.getByTestId('report-slide-row-2')).toContainText(
-      'Auto (advClick=0)',
+      '自動 (advClick=0)',
     );
     await mainWin.getByTestId('btn-report-seek-slide-2').click();
     const soughtTime = await mainWin.evaluate(
@@ -158,14 +158,14 @@ test.describe('Phase 6A Electron App: .pptx OOXML Import, Morph Unification, Sma
       timeout: 6000,
     });
     await expect(mainWin.getByTestId('btn-release-ap')).toContainText(
-      'Release Slide 1',
+      'Slide 1 解除',
     );
 
     // Trigger single action to release AP 1 -> crosses Slide 2 automatically -> waits at AP 2 (Slide 3)!
     await mainWin.getByTestId('btn-release-ap').click();
 
     await expect(mainWin.getByTestId('btn-release-ap')).toContainText(
-      'Release Slide 3',
+      'Slide 3 解除',
       { timeout: 8000 },
     );
 

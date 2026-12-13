@@ -22,6 +22,7 @@ import {
   DynamicReleaseSnapshot,
   PlaybackRuntimeStatus,
 } from '@renderer/engine/evaluator/TimelineEvaluator';
+import { Locale, t } from '@renderer/i18n';
 
 type SyncMessage =
   | {
@@ -44,6 +45,7 @@ type SyncMessage =
       type: 'UI_SYNC';
       senderId: string;
       theme: ThemeMode;
+      locale: Locale;
       gizmo3dEnabled: boolean;
       viewportMode: ViewportMode;
       freeViewCamera: FreeViewCameraState;
@@ -177,8 +179,8 @@ export async function launchPresentationFromWorkspace(
     usePresentationStore.getState().setWindowStatus(status);
     uiState.setStatusMessage(
       status.presenterOpen
-        ? 'Presentation Live (Audience Output + Presenter Tool)'
-        : 'Presentation Live (Fullscreen Output — Press P for Presenter Tool, Esc to Exit)',
+        ? t('status.presentationLiveDual')
+        : t('status.presentationLiveSingle'),
     );
   }
 }
@@ -193,7 +195,7 @@ export async function endPresentationSession(): Promise<void> {
   }
   usePresentationStore.getState().endSession();
   if (currentWindowIsMain) {
-    useUIStore.getState().setStatusMessage('Presentation Ended');
+    useUIStore.getState().setStatusMessage(t('status.presentationEnded'));
   }
 }
 
@@ -231,6 +233,7 @@ export function initMultiWindowSync(isMainWindow: boolean): () => void {
       type: 'UI_SYNC',
       senderId: instanceId,
       theme: uState.theme,
+      locale: uState.locale,
       gizmo3dEnabled: uState.gizmo3dEnabled,
       viewportMode: uState.viewportMode,
       freeViewCamera: uState.freeViewCamera,
@@ -358,6 +361,7 @@ export function initMultiWindowSync(isMainWindow: boolean): () => void {
     if (applyingRemote) return;
     if (
       state.theme !== prev.theme ||
+      state.locale !== prev.locale ||
       state.gizmo3dEnabled !== prev.gizmo3dEnabled ||
       state.viewportMode !== prev.viewportMode ||
       state.freeViewCamera !== prev.freeViewCamera ||

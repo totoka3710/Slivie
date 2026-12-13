@@ -72,7 +72,9 @@ body,
   overflow: hidden;
   background: var(--bg-app);
   color: var(--text-primary);
-  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family:
+    'Segoe UI', 'Yu Gothic UI', 'Meiryo', -apple-system, BlinkMacSystemFont,
+    sans-serif;
   font-size: 12px;
 }
 

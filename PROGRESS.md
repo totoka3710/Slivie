@@ -1,6 +1,6 @@
 # Slivie 開発進捗・引き継ぎ記録（PROGRESS.md）
 
-最終更新フェーズ：**Phase 7 完了（全フェーズ Phase 1 〜 Phase 7 完了）**（Git Tag: `phase-7-done`）
+最終更新フェーズ：**全画面完全日本語化＆日英言語切替（i18n）完了**（Git Tag: `v1.0.0-i18n`）
 
 ---
 
@@ -61,9 +61,34 @@
 
 ## 3. 完了ステータス・残課題
 
-- **完了フェーズ**：Phase 1 (`phase-1-done`) → Phase 2 (`phase-2-done`) → Phase 3 (`phase-3-done`) → Phase 4A (`phase-4a-done`) → Phase 4B (`phase-4-done`) → Phase 5 (`phase-5-done`) → Phase 6A (`phase-6a-done`) → Phase 6B (`phase-6-done`) → **Phase 7 (`phase-7-done`)** — **全フェーズ完了**。
+- **完了フェーズ**：Phase 1 (`phase-1-done`) → Phase 2 (`phase-2-done`) → Phase 3 (`phase-3-done`) → Phase 4A (`phase-4a-done`) → Phase 4B (`phase-4-done`) → Phase 5 (`phase-5-done`) → Phase 6A (`phase-6a-done`) → Phase 6B (`phase-6-done`) → Phase 7 (`phase-7-done`) → **完全日本語化＆日英 i18n (`v1.0.0-i18n`)** — **全フェーズ・i18n 対応完了**。
 - **既知のバグ・未解決エラー・モック／TODO**：**0 件**。
 - **運用・再検証コマンド**：
   - ビルド：`npm run build`
   - 単体＆静的品質ゲート：`npm run test:unit`
   - 全フェーズ実アプリ E2E（サンドボックス外で実行）：`npm run test:e2e`
+
+---
+
+## 4. 完全日本語化および日英言語切替（i18n）完了記録（`v1.0.0-i18n`）
+
+### 4.1 実装内容
+1. **軽量・型安全 i18n 基盤（`src/renderer/i18n/`）**：
+   - `types.ts`・`ja.ts`（初期デフォルト日本語辞書・全 UI 網羅）・`en.ts`（`Record<TranslationKey, string>` による 100% コンパイル時キー一致保証）・`core.ts`・`index.ts`（`useI18n()` React フックおよび命令型 `t()` ヘルパー）を構築。
+   - 選択言語を `localStorage`（`slivie-locale`）へ永続化し、`uiStore.ts` および `windowSync.ts`（`BroadcastChannel` `UI_SYNC` / `REQUEST_FULL_STATE`）により **メインウィンドウ・フローティング切り離しウィンドウ・発表用投影ウィンドウ（`audience`）・発表者ツール（`presenter`）** 間でリアルタイム同期。
+   - `document.documentElement.lang`・`data-locale`・各ウィンドウタイトル（`document.title` および `windowManager.ts` 初期タイトル）を動的同期。
+2. **ワンクリック日英切替 UI（日本語 ⇔ English）**：
+   - 上部ツールバー（`TopToolbar.tsx`：`data-testid="btn-toggle-locale"`）およびプロジェクト設定モーダル（`WorkspaceDialogs.tsx`：`btn-settings-locale-ja` / `btn-settings-locale-en`）の両方からワンクリックで即時切替可能。
+3. **全画面 UI 文言の自然な日本語化**：
+   - 対象：`App.tsx`（折りたたみ／分離レール・ステータスバー）、`PaneHeader`、`ScrubNumberInput`、`TopToolbar`（プレゼン起動メニュー含む）、`LeftPane`（階層・アセット・プリセット・スクリプト）、`ViewportPane`（コンテキストメニュー・ルーラー・オーバーレイ）、`FreeViewViewport`、`Gizmo3DOverlay`、`VectorVertexOverlay`、`InspectorPane`（全 65 種のアニメ可能プロパティ／9 グループ・9 種カメラトランジション・Liquid Glass 等）、`Phase4AInspectorSections`（9 種グラフ・数式・コード・文字・ベクター結合）、`Phase4BInspectorSections`（画像・動画・3D モデル・スクリプト）、`TimelinePane`、`BezierGraphEditor`、`WorkspaceDialogs`、`ExportDialogModal`（書き出し進捗ステージ含む）、`PptxImportReportModal`、`AudienceView`、`PresenterView`、および通知メッセージ全般。
+   - `styles.css` のルート `font-family` に `Yu Gothic UI` / `Meiryo` を追加し、Windows 環境での日本語視認性を最適化。
+
+### 4.2 最終検証結果（日本語デフォルト環境）
+- **型チェック・ビルド（`npm run build`）**：**PASS（Exit Code 0 / 型エラー 0 件 / 警告 0 件）**
+  - `out/main/index.js`（`515.75 kB`）、`out/preload/index.js`（`6.57 kB`）、`out/renderer/assets/index-*.css`（`21.58 kB`）・`index-*.js`（`6,233.21 kB`）
+- **単体・結合・静的品質ゲート（`npm run test:unit`）**：**13 Test Files / 60 Tests 全件 PASS**
+  - 新規追加 `tests/unit/i18nLocalization.test.ts`（4 tests PASS — `ja`/`en` 全キー 100% 一致・空値ゼロ・プレースホルダ一致・`localStorage` 永続化・各種ドメイン翻訳検証）および `codeQualityGate.test.ts`（`TODO`/`FIXME` 0 件・空ハンドラ 0 件）含む全 60 件 PASS。
+- **実アプリ Playwright Electron E2E（`npm run test:e2e`、サンドボックス外実行）**：**12 Spec Files / 30 Scenarios 全件 PASS（実行時間 3.7m / デグレゼロ）**
+  - `tests/e2e/phase7MultiResUiAudit.spec.ts`：**日本語デフォルト UI 下で全 21 状態（`1280×720`・`1920×1080`・`2560×1440` × ダーク／ライト × デュアルビュー × 折りたたみ × フローティング分離 × エクスポートモーダル）すべてレイアウト違反 0 件（`violations: []`）**を確認し、日本語 UI スクリーンショット一式を `docs/test_screenshots/` へ更新。
+  - 新規追加 `tests/e2e/i18nLocalizationAndSync.spec.ts`（1 シナリオ PASS — 日本語初期起動、ツールバー＆プロジェクト設定モーダルからの `日本語 ⇔ English` 即時切替、Main／Floating Inspector／Audience／Presenter の 4 ウィンドウ同時 `BroadcastChannel` リアルタイム同期、およびアプリ再起動後の `localStorage` 言語永続化を検証）。
+  - 既存全 29 シナリオ（Phase 1 〜 Phase 7）は `data-testid` 優先および日本語デフォルト UI に整合させ、全件デグレなく PASS。

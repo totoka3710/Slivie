@@ -20,6 +20,7 @@ import {
   Grid3X3,
   Hand,
   ImagePlus,
+  Languages,
   Maximize,
   MonitorPlay,
   Moon,
@@ -50,6 +51,7 @@ import {
 } from '@renderer/store/windowSync';
 import { PresentationLayoutMode } from '@shared/ipc/channels';
 import { PptxImportOptions } from '@shared/schema/pptxReport';
+import { t as translateGlobal, useI18n } from '@renderer/i18n';
 
 export async function importPptxIntoWorkspace(params?: {
   explicitPath?: string;
@@ -58,15 +60,19 @@ export async function importPptxIntoWorkspace(params?: {
   if (!window.slivieApi) return false;
   const ui = useUIStore.getState();
   ui.setIsImportingPptx(true);
-  ui.setStatusMessage('Importing PowerPoint (.pptx) presentation...');
+  ui.setStatusMessage(translateGlobal('status.importingPptx'));
   try {
     const res = await window.slivieApi.importPptxDialog(params);
     if (res.canceled) {
-      ui.setStatusMessage('PPTX import canceled');
+      ui.setStatusMessage(translateGlobal('status.pptxImportCanceled'));
       return false;
     }
     if (res.error || !res.project || !res.report) {
-      ui.setStatusMessage(`PPTX import failed: ${res.error ?? 'Unknown error'}`);
+      ui.setStatusMessage(
+        translateGlobal('status.pptxImportFailed', {
+          error: res.error ?? translateGlobal('common.unknownError'),
+        }),
+      );
       return false;
     }
 
@@ -87,7 +93,12 @@ export async function importPptxIntoWorkspace(params?: {
     nextUi.setLastPptxImportReport(res.report);
     nextUi.openDialog('pptxImportReport');
     nextUi.setStatusMessage(
-      `Imported ${res.report.sourceFileName}: ${res.report.slideCount} slides, ${res.report.unifiedMorphObjectCount} Morph unified, ${res.report.decomposedSmartArtCount} SmartArt decomposed`,
+      translateGlobal('status.pptxImported', {
+        file: res.report.sourceFileName,
+        slides: res.report.slideCount,
+        morph: res.report.unifiedMorphObjectCount,
+        smartArt: res.report.decomposedSmartArtCount,
+      }),
     );
     return true;
   } finally {
@@ -96,6 +107,7 @@ export async function importPptxIntoWorkspace(params?: {
 }
 
 export const TopToolbar: React.FC = () => {
+  const { toggleLocale, t } = useI18n();
   const project = useProjectStore((s) => s.project);
   const currentFilePath = useProjectStore((s) => s.currentFilePath);
   const sourceFormat = useProjectStore((s) => s.sourceFormat);
@@ -169,10 +181,10 @@ export const TopToolbar: React.FC = () => {
   ).length;
 
   const handleNewProject = (): void => {
-    useProjectStore.getState().newProject('Untitled Project');
+    useProjectStore.getState().newProject(t('toolbar.untitledProject'));
     useUIStore.getState().clearSelection();
     useUIStore.getState().requestViewportFit();
-    useUIStore.getState().setStatusMessage('Created new project (1920x1080 @ 60fps)');
+    useUIStore.getState().setStatusMessage(t('status.newProject'));
   };
 
   const handleOpenProject = async (): Promise<void> => {
@@ -180,9 +192,11 @@ export const TopToolbar: React.FC = () => {
     const res = await window.slivieApi.openProjectDialog();
     if (res.canceled) return;
     if (res.error || !res.project) {
-      useUIStore
-        .getState()
-        .setStatusMessage(`Open failed: ${res.error ?? 'Unknown error'}`);
+      useUIStore.getState().setStatusMessage(
+        t('status.openFailed', {
+          error: res.error ?? t('common.unknownError'),
+        }),
+      );
       return;
     }
     useProjectStore.getState().loadProjectFromDisk({
@@ -194,9 +208,12 @@ export const TopToolbar: React.FC = () => {
     const firstObjId = Object.keys(res.project.objects)[0];
     useUIStore.getState().selectObjects(firstObjId ? [firstObjId] : []);
     useUIStore.getState().requestViewportFit();
-    useUIStore
-      .getState()
-      .setStatusMessage(`Opened ${res.project.meta.name} (${res.format?.toUpperCase()})`);
+    useUIStore.getState().setStatusMessage(
+      t('status.openedProject', {
+        name: res.project.meta.name,
+        format: (res.format ?? 'slv').toUpperCase(),
+      }),
+    );
   };
 
   const handleSaveSlv = async (): Promise<void> => {
@@ -212,9 +229,11 @@ export const TopToolbar: React.FC = () => {
     });
     if (res.canceled) return;
     if (res.error || !res.filePath) {
-      useUIStore
-        .getState()
-        .setStatusMessage(`Save failed: ${res.error ?? 'Unknown error'}`);
+      useUIStore.getState().setStatusMessage(
+        t('status.saveFailed', {
+          error: res.error ?? t('common.unknownError'),
+        }),
+      );
       return;
     }
     pState.markProjectSaved({
@@ -222,7 +241,9 @@ export const TopToolbar: React.FC = () => {
       format: 'slv',
       updatedProject: res.project,
     });
-    useUIStore.getState().setStatusMessage(`Saved .slv: ${res.filePath}`);
+    useUIStore
+      .getState()
+      .setStatusMessage(t('status.savedSlv', { path: res.filePath }));
   };
 
   const handleSavePackageSlvz = async (): Promise<void> => {
@@ -234,9 +255,11 @@ export const TopToolbar: React.FC = () => {
     });
     if (res.canceled) return;
     if (res.error || !res.filePath) {
-      useUIStore
-        .getState()
-        .setStatusMessage(`Package save failed: ${res.error ?? 'Unknown error'}`);
+      useUIStore.getState().setStatusMessage(
+        t('status.packageSaveFailed', {
+          error: res.error ?? t('common.unknownError'),
+        }),
+      );
       return;
     }
     pState.markProjectSaved({
@@ -246,14 +269,14 @@ export const TopToolbar: React.FC = () => {
     });
     useUIStore
       .getState()
-      .setStatusMessage(`Saved self-contained package (.slvz): ${res.filePath}`);
+      .setStatusMessage(t('status.savedSlvz', { path: res.filePath }));
   };
 
   const handleQuickAddGlassCard = (): void => {
     const id = useProjectStore.getState().addShape({
       primitive: 'roundedRect',
       glassEnabled: true,
-      name: 'Liquid Glass Layer',
+      name: t('toolbar.newGlassLayerName'),
     });
     useUIStore.getState().selectObjects([id]);
     useUIStore.getState().setActiveTool('select');
@@ -263,7 +286,7 @@ export const TopToolbar: React.FC = () => {
     const id = useProjectStore.getState().addContainer({
       clipContent: true,
       glassEnabled: true,
-      name: 'Clip Container',
+      name: t('toolbar.newContainerName'),
     });
     useUIStore.getState().selectObjects([id]);
     useUIStore.getState().setActiveTool('select');
@@ -282,7 +305,7 @@ export const TopToolbar: React.FC = () => {
     }
     useUIStore
       .getState()
-      .setStatusMessage(`Imported ${res.assets.length} media asset(s)`);
+      .setStatusMessage(t('status.importedMedia', { count: res.assets.length }));
   };
 
   return (
@@ -292,20 +315,20 @@ export const TopToolbar: React.FC = () => {
         <button
           className="slv-btn"
           onClick={handleNewProject}
-          title="New Project"
+          title={t('toolbar.newTitle')}
           data-testid="btn-new-project"
         >
           <FilePlus2 size={14} />
-          <span>New</span>
+          <span>{t('toolbar.new')}</span>
         </button>
         <button
           className="slv-btn"
           onClick={handleOpenProject}
-          title="Open Project (.slv / .slvz)"
+          title={t('toolbar.openTitle')}
           data-testid="btn-open-project"
         >
           <FolderOpen size={14} />
-          <span>Open</span>
+          <span>{t('toolbar.open')}</span>
         </button>
         <button
           className="slv-btn"
@@ -313,38 +336,47 @@ export const TopToolbar: React.FC = () => {
           disabled={sourceFormat === 'slvz'}
           title={
             sourceFormat === 'slvz'
-              ? 'Package (.slvz) cannot be unpacked back to external (.slv) per SPEC §1.3'
-              : 'Save External-Reference Project (.slv)'
+              ? t('toolbar.saveSlvzLockedTitle')
+              : t('toolbar.saveTitle')
           }
           data-testid="btn-save-slv"
         >
           <Save size={14} />
-          <span>Save{isDirty && sourceFormat !== 'slvz' ? '*' : ''}</span>
+          <span>
+            {t('toolbar.save')}
+            {isDirty && sourceFormat !== 'slvz' ? '*' : ''}
+          </span>
         </button>
         <button
           className="slv-btn"
           onClick={handleSavePackageSlvz}
-          title="Save as Self-Contained Package (.slvz)"
+          title={t('toolbar.packageTitle')}
           data-testid="btn-save-slvz"
         >
           <Archive size={14} />
-          <span>Package</span>
+          <span>{t('toolbar.package')}</span>
         </button>
         <button
           className="slv-btn"
           disabled={isImportingPptx}
           onClick={() => void importPptxIntoWorkspace()}
-          title="Import PowerPoint Presentation (.pptx — Slides→AP, Morph Unification, SmartArt, Media & Timing)"
+          title={t('toolbar.importPptxTitle')}
           data-testid="btn-import-pptx"
         >
           <FileInput size={14} />
-          <span>{isImportingPptx ? 'Importing...' : 'Import PPTX'}</span>
+          <span>
+            {isImportingPptx
+              ? t('toolbar.importingPptx')
+              : t('toolbar.importPptx')}
+          </span>
         </button>
         {lastPptxImportReport && (
           <button
             className="slv-btn slv-btn-icon"
             onClick={() => useUIStore.getState().openDialog('pptxImportReport')}
-            title={`View Last PPTX Conversion Report (${lastPptxImportReport.sourceFileName})`}
+            title={t('toolbar.pptxReportTitle', {
+              file: lastPptxImportReport.sourceFileName,
+            })}
             data-testid="btn-open-pptx-report"
           >
             <FileCheck2 size={14} />
@@ -353,16 +385,16 @@ export const TopToolbar: React.FC = () => {
         <button
           className="slv-btn"
           onClick={() => useUIStore.getState().openDialog('exportProject')}
-          title="Export (.pptx Mode A/B, MP4/WebM Video, PDF, PNG Sequence)"
+          title={t('toolbar.exportTitle')}
           data-testid="btn-open-export"
         >
           <FileOutput size={14} />
-          <span>Export</span>
+          <span>{t('toolbar.export')}</span>
         </button>
         <button
           className="slv-btn slv-btn-icon"
           onClick={() => useUIStore.getState().openDialog('projectSettings')}
-          title="Project Settings (Resolution / FPS)"
+          title={t('toolbar.settingsTitle')}
           data-testid="btn-project-settings"
         >
           <Settings size={14} />
@@ -371,11 +403,11 @@ export const TopToolbar: React.FC = () => {
           <button
             className="slv-btn slv-btn-danger"
             onClick={() => useUIStore.getState().openDialog('relinkMedia')}
-            title="Some external media files are missing — Click to Relink"
+            title={t('toolbar.offlineTitle')}
             data-testid="btn-toolbar-relink"
           >
             <AlertTriangle size={13} />
-            <span>Offline ({offlineCount})</span>
+            <span>{t('toolbar.offline', { count: offlineCount })}</span>
           </button>
         )}
       </div>
@@ -386,7 +418,7 @@ export const TopToolbar: React.FC = () => {
           className="slv-btn slv-btn-icon"
           disabled={pastCount === 0}
           onClick={() => useProjectStore.getState().undo()}
-          title="Undo (Ctrl+Z)"
+          title={t('toolbar.undoTitle')}
           data-testid="btn-undo"
         >
           <Undo2 size={14} />
@@ -395,7 +427,7 @@ export const TopToolbar: React.FC = () => {
           className="slv-btn slv-btn-icon"
           disabled={futureCount === 0}
           onClick={() => useProjectStore.getState().redo()}
-          title="Redo (Ctrl+Y)"
+          title={t('toolbar.redoTitle')}
           data-testid="btn-redo"
         >
           <Redo2 size={14} />
@@ -407,7 +439,7 @@ export const TopToolbar: React.FC = () => {
         <button
           className={`slv-btn slv-btn-icon ${activeTool === 'select' ? 'active' : ''}`}
           onClick={() => useUIStore.getState().setActiveTool('select')}
-          title="Select & Transform Tool (V)"
+          title={t('toolbar.toolSelectTitle')}
           data-testid="tool-select"
         >
           <MousePointer size={14} />
@@ -415,7 +447,7 @@ export const TopToolbar: React.FC = () => {
         <button
           className={`slv-btn slv-btn-icon ${activeTool === 'hand' ? 'active' : ''}`}
           onClick={() => useUIStore.getState().setActiveTool('hand')}
-          title="Hand Pan Tool (H)"
+          title={t('toolbar.toolHandTitle')}
           data-testid="tool-hand"
         >
           <Hand size={14} />
@@ -429,7 +461,7 @@ export const TopToolbar: React.FC = () => {
             useUIStore.getState().selectObjects([id]);
             useUIStore.getState().setActiveTool('select');
           }}
-          title="Add Rounded Rectangle"
+          title={t('toolbar.addRectTitle')}
           data-testid="btn-add-rect"
         >
           <Square size={14} />
@@ -443,7 +475,7 @@ export const TopToolbar: React.FC = () => {
             useUIStore.getState().selectObjects([id]);
             useUIStore.getState().setActiveTool('select');
           }}
-          title="Add Ellipse"
+          title={t('toolbar.addEllipseTitle')}
           data-testid="btn-add-ellipse"
         >
           <Circle size={14} />
@@ -457,7 +489,7 @@ export const TopToolbar: React.FC = () => {
             useUIStore.getState().selectObjects([id]);
             useUIStore.getState().setActiveTool('select');
           }}
-          title="Add Star / Polygon"
+          title={t('toolbar.addStarTitle')}
           data-testid="btn-add-star"
         >
           <Star size={14} />
@@ -465,20 +497,20 @@ export const TopToolbar: React.FC = () => {
         <button
           className="slv-btn"
           onClick={handleQuickAddGlassCard}
-          title="Add Multi-Layer Liquid Glass Shape"
+          title={t('toolbar.glassTitle')}
           data-testid="btn-add-glass"
         >
           <Sparkles size={14} />
-          <span>Glass</span>
+          <span>{t('toolbar.glass')}</span>
         </button>
         <button
           className="slv-btn"
           onClick={handleQuickAddContainer}
-          title="Add Clipping Container Frame"
+          title={t('toolbar.containerTitle')}
           data-testid="btn-add-container"
         >
           <Frame size={14} />
-          <span>Container</span>
+          <span>{t('toolbar.container')}</span>
         </button>
         <button
           className="slv-btn"
@@ -487,11 +519,11 @@ export const TopToolbar: React.FC = () => {
             useUIStore.getState().selectObjects([id]);
             useUIStore.getState().setActiveTool('select');
           }}
-          title="Add Kinetic Text Layer"
+          title={t('toolbar.textTitle')}
           data-testid="btn-add-text"
         >
           <Type size={14} />
-          <span>Text</span>
+          <span>{t('toolbar.text')}</span>
         </button>
         <button
           className="slv-btn"
@@ -500,11 +532,11 @@ export const TopToolbar: React.FC = () => {
             useUIStore.getState().selectObjects([id]);
             useUIStore.getState().setActiveTool('select');
           }}
-          title="Add Offline LaTeX Math Equation (MathJax SVG)"
+          title={t('toolbar.mathTitle')}
           data-testid="btn-add-math"
         >
           <Sigma size={14} />
-          <span>Math</span>
+          <span>{t('toolbar.math')}</span>
         </button>
         <button
           className="slv-btn"
@@ -513,11 +545,11 @@ export const TopToolbar: React.FC = () => {
             useUIStore.getState().selectObjects([id]);
             useUIStore.getState().setActiveTool('select');
           }}
-          title="Add Syntax-Highlighted Code Block"
+          title={t('toolbar.codeTitle')}
           data-testid="btn-add-code"
         >
           <Code2 size={14} />
-          <span>Code</span>
+          <span>{t('toolbar.code')}</span>
         </button>
         <button
           className="slv-btn"
@@ -526,20 +558,20 @@ export const TopToolbar: React.FC = () => {
             useUIStore.getState().selectObjects([id]);
             useUIStore.getState().setActiveTool('select');
           }}
-          title="Add Vector Chart (All 9 Types + Mini Table Editor)"
+          title={t('toolbar.chartTitle')}
           data-testid="btn-add-chart"
         >
           <BarChart3 size={14} />
-          <span>Chart</span>
+          <span>{t('toolbar.chart')}</span>
         </button>
         <button
           className="slv-btn"
           onClick={handleImportImage}
-          title="Import Image / Video (MP4, WebM) / 3D Model (.glb, .gltf) / Audio"
+          title={t('toolbar.mediaTitle')}
           data-testid="btn-import-image"
         >
           <ImagePlus size={14} />
-          <span>Media</span>
+          <span>{t('toolbar.media')}</span>
         </button>
         <button
           className={`slv-btn slv-btn-icon ${vertexEditObjectId ? 'active' : ''}`}
@@ -559,7 +591,7 @@ export const TopToolbar: React.FC = () => {
               useUIStore.getState().setVertexEditObjectId(targetId);
             }
           }}
-          title="Toggle Vector Vertex & Bezier Handle Editing"
+          title={t('toolbar.vertexEditTitle')}
           data-testid="btn-toggle-vertex-edit"
         >
           <Spline size={14} />
@@ -571,20 +603,20 @@ export const TopToolbar: React.FC = () => {
         <button
           className={`slv-btn ${gizmo3dEnabled ? 'active' : ''}`}
           onClick={() => useUIStore.getState().setGizmo3dEnabled(!gizmo3dEnabled)}
-          title="3D Gizmo Mode (Unlocks X/Y/Z 3D translation arrows, Rx/Ry/Rz rings & scale handles)"
+          title={t('toolbar.gizmo3dTitle')}
           data-testid="btn-toggle-3d-gizmo"
         >
           <Box size={14} />
-          <span>3D Gizmo</span>
+          <span>{t('toolbar.gizmo3d')}</span>
         </button>
       </div>
 
       <div className="slv-toolbar-group" data-testid="viewport-mode-group">
         {(
           [
-            ['camera', 'Camera', Video, 'Camera View (Active Camera Output)'],
-            ['free', 'Free 3D', Compass, 'Free View (Orbit 3D Space & Camera Frustums)'],
-            ['dual', 'Dual', Columns2, 'Dual View (Camera + Free 3D Side-by-Side)'],
+            ['camera', t('toolbar.viewCamera'), Video, t('toolbar.viewCameraTitle')],
+            ['free', t('toolbar.viewFree'), Compass, t('toolbar.viewFreeTitle')],
+            ['dual', t('toolbar.viewDual'), Columns2, t('toolbar.viewDualTitle')],
           ] as Array<[ViewportMode, string, typeof Video, string]>
         ).map(([mode, label, Icon, tip]) => (
           <button
@@ -610,8 +642,8 @@ export const TopToolbar: React.FC = () => {
           }}
           title={
             detachedPanes.includes('viewport-free')
-              ? 'Re-dock Detached Free 3D View Window'
-              : 'Open Dual Free 3D View in Separate Window'
+              ? t('toolbar.redockFreeViewTitle')
+              : t('toolbar.popoutFreeViewTitle')
           }
           data-testid="btn-popout-freeview"
         >
@@ -630,7 +662,7 @@ export const TopToolbar: React.FC = () => {
               .getState()
               .updateSettings({ showRulers: !project.settings.showRulers })
           }
-          title="Toggle Rulers"
+          title={t('toolbar.rulersTitle')}
           data-testid="btn-toggle-rulers"
         >
           <Ruler size={14} />
@@ -642,7 +674,7 @@ export const TopToolbar: React.FC = () => {
               .getState()
               .updateSettings({ showGrid: !project.settings.showGrid })
           }
-          title="Toggle Canvas Grid"
+          title={t('toolbar.gridTitle')}
           data-testid="btn-toggle-grid"
         >
           <Grid3X3 size={14} />
@@ -650,7 +682,7 @@ export const TopToolbar: React.FC = () => {
         <button
           className="slv-btn"
           onClick={() => useUIStore.getState().requestViewportFit()}
-          title="Fit Canvas to Viewport"
+          title={t('toolbar.fitViewportTitle')}
           data-testid="btn-fit-viewport"
         >
           <Maximize size={13} />
@@ -668,21 +700,21 @@ export const TopToolbar: React.FC = () => {
               .getState()
               .setPreviewQuality(e.target.value as PreviewQuality)
           }
-          title="Preview Render Resolution Quality"
+          title={t('toolbar.previewQualityTitle')}
           data-testid="select-preview-quality"
         >
-          <option value="full">Quality: Full</option>
-          <option value="half">Quality: 1/2</option>
-          <option value="quarter">Quality: 1/4</option>
+          <option value="full">{t('toolbar.qualityFull')}</option>
+          <option value="half">{t('toolbar.qualityHalf')}</option>
+          <option value="quarter">{t('toolbar.qualityQuarter')}</option>
         </select>
         <button
           className={`slv-btn ${effectBypass ? 'active' : ''}`}
           onClick={() => useUIStore.getState().toggleEffectBypass()}
-          title="Effect Bypass (Temporarily skip heavy Backdrop Blur & Liquid Glass shaders)"
+          title={t('toolbar.bypassTitle')}
           data-testid="btn-effect-bypass"
         >
           <ZapOff size={14} />
-          <span>Bypass</span>
+          <span>{t('toolbar.bypass')}</span>
         </button>
       </div>
 
@@ -692,11 +724,11 @@ export const TopToolbar: React.FC = () => {
           <button
             className="slv-btn slv-btn-danger"
             onClick={() => void endPresentationSession()}
-            title="End Active Presentation (Esc)"
+            title={t('toolbar.endShowTitle')}
             data-testid="btn-stop-presentation"
           >
             <Square size={12} />
-            <span>End Show</span>
+            <span>{t('toolbar.endShow')}</span>
           </button>
         ) : (
           <button
@@ -704,30 +736,43 @@ export const TopToolbar: React.FC = () => {
             onClick={() =>
               void launchPresentationFromWorkspace({ startFrom: 'beginning' })
             }
-            title="Start Presentation Mode (F5 — Auto Dual-Monitor / Fullscreen)"
+            title={t('toolbar.presentTitle')}
             data-testid="btn-start-presentation"
           >
             <Presentation size={14} />
-            <span>Present</span>
+            <span>{t('toolbar.present')}</span>
           </button>
         )}
         <button
           ref={presMenuBtnRef}
           className={`slv-btn slv-btn-icon ${presMenuOpen ? 'active' : ''}`}
           onClick={togglePresMenu}
-          title="Presentation Display & Launch Options"
+          title={t('toolbar.presMenuTitle')}
           data-testid="btn-presentation-menu"
         >
           <ChevronDown size={13} />
         </button>
       </div>
 
-      {/* Theme Switcher */}
+      {/* Language & Theme Switcher */}
       <div className="slv-toolbar-group">
+        <button
+          className="slv-btn"
+          onClick={toggleLocale}
+          title={t('toolbar.localeSwitchTitle')}
+          data-testid="btn-toggle-locale"
+        >
+          <Languages size={13} />
+          <span>{t('toolbar.localeLabel')}</span>
+        </button>
         <button
           className="slv-btn slv-btn-icon"
           onClick={() => useUIStore.getState().toggleTheme()}
-          title={`Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Theme`}
+          title={
+            theme === 'dark'
+              ? t('toolbar.themeToLight')
+              : t('toolbar.themeToDark')
+          }
           data-testid="btn-toggle-theme"
         >
           {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
@@ -753,15 +798,16 @@ export const TopToolbar: React.FC = () => {
           style={{
             top: presMenuPos.top,
             right: presMenuPos.right,
-            width: 295,
+            width: 305,
           }}
           data-testid="presentation-launch-menu"
         >
           <div className="slv-pres-menu-title">
-            <span>Presentation Output (SPEC §7.1)</span>
+            <span>{t('presMenu.title')}</span>
             <span className="slv-badge slv-badge-glass">
-              {presWindowStatus.displays.length || 1} Display
-              {(presWindowStatus.displays.length || 1) > 1 ? 's' : ''}
+              {t('presMenu.displays', {
+                count: presWindowStatus.displays.length || 1,
+              })}
             </span>
           </div>
 
@@ -775,7 +821,7 @@ export const TopToolbar: React.FC = () => {
           >
             <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <Play size={12} />
-              <span>Start from Beginning</span>
+              <span>{t('presMenu.startBeginning')}</span>
             </span>
             <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>F5</span>
           </button>
@@ -790,7 +836,7 @@ export const TopToolbar: React.FC = () => {
           >
             <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <Presentation size={12} />
-              <span>Start from Playhead</span>
+              <span>{t('presMenu.startCurrent')}</span>
             </span>
             <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
               Shift+F5
@@ -811,7 +857,7 @@ export const TopToolbar: React.FC = () => {
           >
             <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <MonitorPlay size={12} />
-              <span>Dual-Window Mode (Audience + Presenter)</span>
+              <span>{t('presMenu.dualWindow')}</span>
             </span>
           </button>
 
@@ -819,10 +865,10 @@ export const TopToolbar: React.FC = () => {
 
           <div style={{ padding: '4px 6px', display: 'flex', flexDirection: 'column', gap: 6 }}>
             <label className="slv-row" style={{ fontSize: 11 }}>
-              <span>Layout Mode</span>
+              <span>{t('presMenu.layoutMode')}</span>
               <select
                 className="slv-select"
-                style={{ width: 160 }}
+                style={{ width: 170 }}
                 value={preferredLayoutMode}
                 onChange={(e) =>
                   usePresentationStore.getState().setDisplayPreferences({
@@ -831,19 +877,19 @@ export const TopToolbar: React.FC = () => {
                 }
                 data-testid="select-presentation-layout-mode"
               >
-                <option value="auto">Auto (Dual / Single FS)</option>
-                <option value="dual-preview">Dual-Window Preview</option>
-                <option value="audience-only">Audience Fullscreen Only</option>
+                <option value="auto">{t('presMenu.layoutAuto')}</option>
+                <option value="dual-preview">{t('presMenu.layoutDualPreview')}</option>
+                <option value="audience-only">{t('presMenu.layoutAudienceOnly')}</option>
               </select>
             </label>
 
             {presWindowStatus.displays.length > 0 && (
               <>
                 <label className="slv-row" style={{ fontSize: 11 }}>
-                  <span>Audience</span>
+                  <span>{t('presMenu.audienceDisplay')}</span>
                   <select
                     className="slv-select"
-                    style={{ width: 160 }}
+                    style={{ width: 170 }}
                     value={
                       preferredAudienceDisplayId ??
                       presWindowStatus.audienceDisplayId ??
@@ -861,7 +907,7 @@ export const TopToolbar: React.FC = () => {
                     }}
                     data-testid="select-audience-display"
                   >
-                    <option value="">Auto</option>
+                    <option value="">{t('common.auto')}</option>
                     {presWindowStatus.displays.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.label}
@@ -871,10 +917,10 @@ export const TopToolbar: React.FC = () => {
                 </label>
 
                 <label className="slv-row" style={{ fontSize: 11 }}>
-                  <span>Presenter</span>
+                  <span>{t('presMenu.presenterDisplay')}</span>
                   <select
                     className="slv-select"
-                    style={{ width: 160 }}
+                    style={{ width: 170 }}
                     value={
                       preferredPresenterDisplayId ??
                       presWindowStatus.presenterDisplayId ??
@@ -892,7 +938,7 @@ export const TopToolbar: React.FC = () => {
                     }}
                     data-testid="select-presenter-display"
                   >
-                    <option value="">Auto</option>
+                    <option value="">{t('common.auto')}</option>
                     {presWindowStatus.displays.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.label}
@@ -908,7 +954,7 @@ export const TopToolbar: React.FC = () => {
                   data-testid="btn-toolbar-swap-displays"
                 >
                   <ArrowLeftRight size={12} />
-                  <span>Swap Audience / Presenter Displays</span>
+                  <span>{t('presMenu.swapDisplays')}</span>
                 </button>
               </>
             )}

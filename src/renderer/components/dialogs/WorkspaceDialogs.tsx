@@ -4,6 +4,7 @@ import {
   ClipboardPaste,
   Copy,
   FolderSearch,
+  Globe,
   Link2,
   Plus,
   Trash2,
@@ -22,6 +23,7 @@ import {
 } from '@renderer/engine/webgl/renderers/ChartRenderer';
 import { PptxImportReportModal } from './PptxImportReportModal';
 import { ExportDialogModal } from './ExportDialogModal';
+import { translate, translateChartKind, useI18n } from '@renderer/i18n';
 
 export const WorkspaceDialogs: React.FC = () => {
   const activeDialog = useUIStore((s) => s.activeDialog);
@@ -61,6 +63,7 @@ export const WorkspaceDialogs: React.FC = () => {
 const ProjectSettingsModal: React.FC<{ onClose: () => void }> = ({
   onClose,
 }) => {
+  const { locale, t, setLocale } = useI18n();
   const project = useProjectStore((s) => s.project);
   const [name, setName] = useState(project.meta.name);
   const [width, setWidth] = useState(project.settings.width);
@@ -75,6 +78,13 @@ const ProjectSettingsModal: React.FC<{ onClose: () => void }> = ({
   const applyResolutionPreset = (w: number, h: number): void => {
     setWidth(w);
     setHeight(h);
+  };
+
+  const handleSelectLocale = (next: 'ja' | 'en'): void => {
+    setLocale(next);
+    useUIStore
+      .getState()
+      .setStatusMessage(translate(next, 'status.languageChanged'));
   };
 
   const handleSave = (): void => {
@@ -95,15 +105,55 @@ const ProjectSettingsModal: React.FC<{ onClose: () => void }> = ({
   return (
     <div className="slv-modal" data-testid="dialog-project-settings">
       <div className="slv-pane-header">
-        <span className="slv-pane-title">Project Settings</span>
+        <span className="slv-pane-title">{t('dialog.settings.title')}</span>
         <button className="slv-btn slv-btn-icon" onClick={onClose}>
           <X size={14} />
         </button>
       </div>
       <div className="slv-modal-body">
+        <div
+          className="slv-row"
+          style={{
+            padding: '8px 10px',
+            borderRadius: 6,
+            background: 'var(--bg-elevated)',
+            border: '1px solid var(--border-subtle)',
+          }}
+        >
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              fontWeight: 600,
+            }}
+          >
+            <Globe size={14} color="var(--accent)" />
+            <span>{t('dialog.settings.language')}</span>
+          </span>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              className={`slv-btn ${locale === 'ja' ? 'slv-btn-primary' : ''}`}
+              onClick={() => handleSelectLocale('ja')}
+              data-testid="btn-settings-locale-ja"
+            >
+              日本語
+            </button>
+            <button
+              type="button"
+              className={`slv-btn ${locale === 'en' ? 'slv-btn-primary' : ''}`}
+              onClick={() => handleSelectLocale('en')}
+              data-testid="btn-settings-locale-en"
+            >
+              English
+            </button>
+          </div>
+        </div>
+
         <div>
           <div style={{ marginBottom: 4, color: 'var(--text-secondary)' }}>
-            Project Name
+            {t('dialog.settings.projectName')}
           </div>
           <input
             className="slv-input"
@@ -115,7 +165,7 @@ const ProjectSettingsModal: React.FC<{ onClose: () => void }> = ({
 
         <div>
           <div style={{ marginBottom: 4, color: 'var(--text-secondary)' }}>
-            Canvas Resolution Presets
+            {t('dialog.settings.resPresets')}
           </div>
           <div className="slv-row" style={{ justifyContent: 'flex-start', flexWrap: 'wrap' }}>
             <button
@@ -142,14 +192,14 @@ const ProjectSettingsModal: React.FC<{ onClose: () => void }> = ({
               className="slv-btn"
               onClick={() => applyResolutionPreset(1080, 1080)}
             >
-              Square 1080×1080
+              {t('dialog.settings.square')}
             </button>
           </div>
         </div>
 
         <div className="slv-grid-2">
           <ScrubNumberInput
-            label="Width"
+            label={t('dialog.settings.width')}
             value={width}
             min={64}
             max={8192}
@@ -160,7 +210,7 @@ const ProjectSettingsModal: React.FC<{ onClose: () => void }> = ({
             testId="scrub-project-width"
           />
           <ScrubNumberInput
-            label="Height"
+            label={t('dialog.settings.height')}
             value={height}
             min={64}
             max={8192}
@@ -181,7 +231,7 @@ const ProjectSettingsModal: React.FC<{ onClose: () => void }> = ({
             testId="scrub-project-fps"
           />
           <ScrubNumberInput
-            label="Duration"
+            label={t('dialog.settings.duration')}
             value={duration}
             min={1}
             max={3600}
@@ -195,7 +245,7 @@ const ProjectSettingsModal: React.FC<{ onClose: () => void }> = ({
 
         <div className="slv-grid-2">
           <ScrubNumberInput
-            label="Grid Size"
+            label={t('dialog.settings.gridSize')}
             value={gridSize}
             min={8}
             max={512}
@@ -205,7 +255,7 @@ const ProjectSettingsModal: React.FC<{ onClose: () => void }> = ({
             onChange={(v) => setGridSize(v)}
           />
           <ScrubNumberInput
-            label="FF Speed"
+            label={t('dialog.settings.ffSpeed')}
             value={fastForwardMultiplier}
             min={1.5}
             max={16}
@@ -219,14 +269,14 @@ const ProjectSettingsModal: React.FC<{ onClose: () => void }> = ({
       </div>
       <div className="slv-modal-footer">
         <button className="slv-btn" onClick={onClose}>
-          Cancel
+          {t('common.cancel')}
         </button>
         <button
           className="slv-btn slv-btn-primary"
           onClick={handleSave}
           data-testid="btn-apply-project-settings"
         >
-          Apply Settings
+          {t('dialog.settings.apply')}
         </button>
       </div>
     </div>
@@ -236,6 +286,7 @@ const ProjectSettingsModal: React.FC<{ onClose: () => void }> = ({
 const BackgroundFormatModal: React.FC<{ onClose: () => void }> = ({
   onClose,
 }) => {
+  const { t } = useI18n();
   const bg = useProjectStore((s) => s.project.settings.background);
 
   const setFill = (next: FillSpec, txKey?: string): void => {
@@ -271,14 +322,14 @@ const BackgroundFormatModal: React.FC<{ onClose: () => void }> = ({
   return (
     <div className="slv-modal" data-testid="dialog-background-format">
       <div className="slv-pane-header">
-        <span className="slv-pane-title">Canvas Background Format</span>
+        <span className="slv-pane-title">{t('dialog.bg.title')}</span>
         <button className="slv-btn slv-btn-icon" onClick={onClose}>
           <X size={14} />
         </button>
       </div>
       <div className="slv-modal-body">
         <div className="slv-row">
-          <span>Fill Type</span>
+          <span>{t('dialog.bg.fillType')}</span>
           <select
             className="slv-select"
             value={bg.type === 'none' ? 'solid' : bg.type}
@@ -289,15 +340,19 @@ const BackgroundFormatModal: React.FC<{ onClose: () => void }> = ({
             }
             data-testid="select-bg-fill-type"
           >
-            <option value="solid">Solid Color</option>
-            <option value="linearGradient">Linear Gradient</option>
-            <option value="radialGradient">Radial Gradient</option>
+            <option value="solid">{t('inspector.obj.fillSolid')}</option>
+            <option value="linearGradient">
+              {t('inspector.obj.fillLinear')}
+            </option>
+            <option value="radialGradient">
+              {t('inspector.obj.fillRadial')}
+            </option>
           </select>
         </div>
 
         {bg.type === 'solid' && (
           <div className="slv-row">
-            <span>Background Color</span>
+            <span>{t('dialog.bg.color')}</span>
             <input
               type="color"
               value={bg.color}
@@ -313,7 +368,7 @@ const BackgroundFormatModal: React.FC<{ onClose: () => void }> = ({
           <>
             {bg.type === 'linearGradient' && (
               <ScrubNumberInput
-                label="Angle"
+                label={t('inspector.obj.angle')}
                 value={bg.angle}
                 min={0}
                 max={360}
@@ -324,7 +379,7 @@ const BackgroundFormatModal: React.FC<{ onClose: () => void }> = ({
             )}
             {bg.stops.map((stop, idx) => (
               <div key={idx} className="slv-row">
-                <span>Stop {idx + 1}</span>
+                <span>{t('dialog.bg.stop', { index: idx + 1 })}</span>
                 <input
                   type="color"
                   value={stop.color}
@@ -337,7 +392,7 @@ const BackgroundFormatModal: React.FC<{ onClose: () => void }> = ({
                 />
                 <div style={{ width: 140 }}>
                   <ScrubNumberInput
-                    label="Pos"
+                    label={t('dialog.bg.pos')}
                     value={Math.round(stop.offset * 100)}
                     min={0}
                     max={100}
@@ -363,7 +418,7 @@ const BackgroundFormatModal: React.FC<{ onClose: () => void }> = ({
           onClick={onClose}
           data-testid="btn-close-bg-format"
         >
-          Done
+          {t('common.done')}
         </button>
       </div>
     </div>
@@ -371,6 +426,7 @@ const BackgroundFormatModal: React.FC<{ onClose: () => void }> = ({
 };
 
 const RelinkMediaModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const { t } = useI18n();
   const project = useProjectStore((s) => s.project);
   const currentFilePath = useProjectStore((s) => s.currentFilePath);
   const assetStatuses = useProjectStore((s) => s.assetStatuses);
@@ -392,7 +448,12 @@ const RelinkMediaModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     useProjectStore
       .getState()
       .applyRelinkedAssets(res.updatedAssets, res.assetStatuses);
-    setFeedback(`Relinked ${res.relinkedIds.length} of ${missingIds.length} missing file(s).`);
+    setFeedback(
+      t('dialog.relink.batchFeedback', {
+        relinked: res.relinkedIds.length,
+        total: missingIds.length,
+      }),
+    );
   };
 
   const handleSingleRelink = async (assetId: string): Promise<void> => {
@@ -408,15 +469,15 @@ const RelinkMediaModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
       .applyRelinkedAssets(res.updatedAssets, res.assetStatuses);
     setFeedback(
       res.relinkedIds.length > 0
-        ? 'Asset successfully relinked.'
-        : 'Could not relink selected file.',
+        ? t('dialog.relink.singleSuccess')
+        : t('dialog.relink.singleFailed'),
     );
   };
 
   return (
     <div className="slv-modal" style={{ width: 580 }} data-testid="dialog-relink-media">
       <div className="slv-pane-header">
-        <span className="slv-pane-title">Relink Media Assets</span>
+        <span className="slv-pane-title">{t('dialog.relink.title')}</span>
         <button className="slv-btn slv-btn-icon" onClick={onClose}>
           <X size={14} />
         </button>
@@ -424,8 +485,10 @@ const RelinkMediaModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
       <div className="slv-modal-body">
         <div className="slv-row">
           <div>
-            <strong>Missing Media: {missingIds.length}</strong> / Total:{' '}
-            {assets.length}
+            <strong>
+              {t('dialog.relink.missingCount', { missing: missingIds.length })}
+            </strong>{' '}
+            / {t('dialog.relink.totalCount', { total: assets.length })}
           </div>
           <button
             className="slv-btn slv-btn-primary"
@@ -434,7 +497,7 @@ const RelinkMediaModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
             data-testid="btn-batch-relink-folder"
           >
             <FolderSearch size={14} />
-            <span>Batch Relink from Folder...</span>
+            <span>{t('dialog.relink.batchFolder')}</span>
           </button>
         </div>
 
@@ -453,7 +516,7 @@ const RelinkMediaModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
         {assets.length === 0 ? (
           <div style={{ color: 'var(--text-muted)', padding: '16px 0' }}>
-            This project does not reference any external media files.
+            {t('dialog.relink.empty')}
           </div>
         ) : (
           assets.map((asset) => {
@@ -478,7 +541,7 @@ const RelinkMediaModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                         online ? 'slv-badge-online' : 'slv-badge-offline'
                       }`}
                     >
-                      {online ? 'ONLINE' : 'MEDIA OFFLINE'}
+                      {online ? t('common.online') : t('common.mediaOffline')}
                     </span>
                   </div>
                   <div
@@ -502,7 +565,7 @@ const RelinkMediaModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                     data-testid={`btn-relink-single-${asset.id}`}
                   >
                     <Link2 size={13} />
-                    <span>Locate...</span>
+                    <span>{t('dialog.relink.locate')}</span>
                   </button>
                 )}
               </div>
@@ -512,7 +575,7 @@ const RelinkMediaModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
       </div>
       <div className="slv-modal-footer">
         <button className="slv-btn slv-btn-primary" onClick={onClose}>
-          Close
+          {t('common.close')}
         </button>
       </div>
     </div>
@@ -520,11 +583,12 @@ const RelinkMediaModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 };
 
 const SavePresetModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const { t } = useI18n();
   const project = useProjectStore((s) => s.project);
   const selectedIds = useUIStore((s) => s.selectedObjectIds);
   const targetObj = selectedIds[0] ? project.objects[selectedIds[0]] : undefined;
   const [presetName, setPresetName] = useState(
-    targetObj ? `${targetObj.name} Glass` : 'My Liquid Glass',
+    targetObj ? `${targetObj.name} Glass` : t('dialog.preset.defaultName'),
   );
 
   const handleSave = (): void => {
@@ -537,21 +601,21 @@ const SavePresetModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
       .saveCustomPreset(presetName, targetObj.material);
     useUIStore
       .getState()
-      .setStatusMessage(`Saved custom preset "${created.name}" to My Presets`);
+      .setStatusMessage(t('status.presetSaved', { name: created.name }));
     onClose();
   };
 
   return (
     <div className="slv-modal" style={{ width: 400 }} data-testid="dialog-save-preset">
       <div className="slv-pane-header">
-        <span className="slv-pane-title">Save to My Presets</span>
+        <span className="slv-pane-title">{t('dialog.preset.title')}</span>
         <button className="slv-btn slv-btn-icon" onClick={onClose}>
           <X size={14} />
         </button>
       </div>
       <div className="slv-modal-body">
         <div style={{ color: 'var(--text-secondary)' }}>
-          Preset Name (shared across all projects)
+          {t('dialog.preset.hint')}
         </div>
         <input
           className="slv-input"
@@ -566,14 +630,14 @@ const SavePresetModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
       </div>
       <div className="slv-modal-footer">
         <button className="slv-btn" onClick={onClose}>
-          Cancel
+          {t('common.cancel')}
         </button>
         <button
           className="slv-btn slv-btn-primary"
           onClick={handleSave}
           data-testid="btn-confirm-save-preset"
         >
-          Save Preset
+          {t('dialog.preset.saveBtn')}
         </button>
       </div>
     </div>
@@ -583,6 +647,7 @@ const SavePresetModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 const ChartDataEditorModal: React.FC<{ onClose: () => void }> = ({
   onClose,
 }) => {
+  const { locale, t } = useI18n();
   const project = useProjectStore((s) => s.project);
   const selectedIds = useUIStore((s) => s.selectedObjectIds);
   const targetObj = selectedIds[0] ? project.objects[selectedIds[0]] : undefined;
@@ -604,17 +669,17 @@ const ChartDataEditorModal: React.FC<{ onClose: () => void }> = ({
     return (
       <div className="slv-modal" data-testid="dialog-chart-data-editor">
         <div className="slv-pane-header">
-          <span className="slv-pane-title">Chart Data Table Editor</span>
+          <span className="slv-pane-title">{t('dialog.chartTable.title')}</span>
           <button className="slv-btn slv-btn-icon" onClick={onClose}>
             <X size={14} />
           </button>
         </div>
         <div className="slv-modal-body">
-          No chart object is currently selected.
+          {t('dialog.chartTable.noSelection')}
         </div>
         <div className="slv-modal-footer">
           <button className="slv-btn slv-btn-primary" onClick={onClose}>
-            Close
+            {t('common.close')}
           </button>
         </div>
       </div>
@@ -647,7 +712,9 @@ const ChartDataEditorModal: React.FC<{ onClose: () => void }> = ({
   const addRow = (): void => {
     setRows((prev) => {
       const next = prev.map((r) => [...r]);
-      const newRow: Array<string | number> = [`Row ${prev.length}`];
+      const newRow: Array<string | number> = [
+        t('dialog.chartTable.newRowName', { index: prev.length }),
+      ];
       for (let c = 1; c < colCount; c++) newRow.push(0);
       next.push(newRow);
       return next;
@@ -662,7 +729,9 @@ const ChartDataEditorModal: React.FC<{ onClose: () => void }> = ({
     setRows((prev) =>
       prev.map((row, rIdx) => [
         ...row,
-        rIdx === 0 ? `Series ${colCount}` : 0,
+        rIdx === 0
+          ? t('dialog.chartTable.newSeriesName', { index: colCount })
+          : 0,
       ]),
     );
   };
@@ -678,10 +747,13 @@ const ChartDataEditorModal: React.FC<{ onClose: () => void }> = ({
       setRows(parsed);
       setPasteBox('');
       setStatusMsg(
-        `Imported ${parsed.length} rows × ${parsed[0].length} columns from TSV/CSV.`,
+        t('dialog.chartTable.imported', {
+          rows: parsed.length,
+          cols: parsed[0].length,
+        }),
       );
     } else {
-      setStatusMsg('Paste at least 2 rows and 2 columns (TSV or CSV).');
+      setStatusMsg(t('dialog.chartTable.pasteMinError'));
     }
   };
 
@@ -689,10 +761,10 @@ const ChartDataEditorModal: React.FC<{ onClose: () => void }> = ({
     const tsv = serializeTableToTsv(rows);
     try {
       await navigator.clipboard.writeText(tsv);
-      setStatusMsg('Copied table as Excel-compatible TSV.');
+      setStatusMsg(t('dialog.chartTable.copiedTsv'));
     } catch {
       setPasteBox(tsv);
-      setStatusMsg('Placed TSV in text box for manual copy.');
+      setStatusMsg(t('dialog.chartTable.manualCopyTsv'));
     }
   };
 
@@ -700,13 +772,16 @@ const ChartDataEditorModal: React.FC<{ onClose: () => void }> = ({
     useProjectStore
       .getState()
       .updateChartProps(chartObj.id, { tableData: rows });
-    useUIStore
-      .getState()
-      .setStatusMessage(
-        `Updated chart table (${rows.length}×${rows[0]?.length ?? 0})`,
-      );
+    useUIStore.getState().setStatusMessage(
+      t('status.chartTableUpdated', {
+        rows: rows.length,
+        cols: rows[0]?.length ?? 0,
+      }),
+    );
     onClose();
   };
+
+  const chartTypeLabel = translateChartKind(locale, chartObj.chartType);
 
   return (
     <div
@@ -716,7 +791,10 @@ const ChartDataEditorModal: React.FC<{ onClose: () => void }> = ({
     >
       <div className="slv-pane-header">
         <span className="slv-pane-title">
-          Mini Table Editor — {chartObj.name} ({chartObj.chartType})
+          {t('dialog.chartTable.modalTitle', {
+            name: chartObj.name,
+            type: chartTypeLabel,
+          })}
         </span>
         <button className="slv-btn slv-btn-icon" onClick={onClose}>
           <X size={14} />
@@ -734,7 +812,7 @@ const ChartDataEditorModal: React.FC<{ onClose: () => void }> = ({
             data-testid="btn-table-add-row"
           >
             <Plus size={12} />
-            <span>Row</span>
+            <span>{t('dialog.chartTable.row')}</span>
           </button>
           <button
             className="slv-btn"
@@ -743,7 +821,7 @@ const ChartDataEditorModal: React.FC<{ onClose: () => void }> = ({
             data-testid="btn-table-del-row"
           >
             <Trash2 size={12} />
-            <span>Row</span>
+            <span>{t('dialog.chartTable.row')}</span>
           </button>
           <button
             className="slv-btn"
@@ -751,7 +829,7 @@ const ChartDataEditorModal: React.FC<{ onClose: () => void }> = ({
             data-testid="btn-table-add-col"
           >
             <Plus size={12} />
-            <span>Col</span>
+            <span>{t('dialog.chartTable.col')}</span>
           </button>
           <button
             className="slv-btn"
@@ -760,17 +838,19 @@ const ChartDataEditorModal: React.FC<{ onClose: () => void }> = ({
             data-testid="btn-table-del-col"
           >
             <Trash2 size={12} />
-            <span>Col</span>
+            <span>{t('dialog.chartTable.col')}</span>
           </button>
           <button
             className="slv-btn"
             onClick={() => {
               setRows(getDefaultChartTableData(chartObj.chartType));
-              setStatusMsg(`Loaded sample data for ${chartObj.chartType}.`);
+              setStatusMsg(
+                t('dialog.chartTable.loadedSample', { type: chartTypeLabel }),
+              );
             }}
             data-testid="btn-table-load-sample"
           >
-            Sample Data
+            {t('dialog.chartTable.sampleData')}
           </button>
           <button
             className="slv-btn"
@@ -778,7 +858,7 @@ const ChartDataEditorModal: React.FC<{ onClose: () => void }> = ({
             data-testid="btn-table-copy-tsv"
           >
             <Copy size={12} />
-            <span>Copy TSV</span>
+            <span>{t('dialog.chartTable.copyTsv')}</span>
           </button>
         </div>
 
@@ -850,7 +930,7 @@ const ChartDataEditorModal: React.FC<{ onClose: () => void }> = ({
         {/* Dedicated Excel TSV / CSV Paste Box */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
           <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-            Paste Excel TSV (Tab-separated) or CSV directly:
+            {t('dialog.chartTable.pasteHint')}
           </div>
           <textarea
             className="slv-input"
@@ -877,21 +957,21 @@ const ChartDataEditorModal: React.FC<{ onClose: () => void }> = ({
               data-testid="btn-apply-chart-paste"
             >
               <ClipboardPaste size={12} />
-              <span>Parse & Replace Table</span>
+              <span>{t('dialog.chartTable.parseReplace')}</span>
             </button>
           </div>
         </div>
       </div>
       <div className="slv-modal-footer">
         <button className="slv-btn" onClick={onClose}>
-          Cancel
+          {t('common.cancel')}
         </button>
         <button
           className="slv-btn slv-btn-primary"
           onClick={handleApply}
           data-testid="btn-confirm-chart-table"
         >
-          Apply Table
+          {t('dialog.chartTable.applyTable')}
         </button>
       </div>
     </div>

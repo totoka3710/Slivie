@@ -618,7 +618,7 @@ test.describe('Phase 6B Electron App: Dual-Mode PPTX Export, MP4/WebM Video (ffp
     await cancelBtn.click();
 
     await expect(mainWin.getByTestId('export-result-banner')).toContainText(
-      'Export Canceled',
+      '書き出しをキャンセルしました',
       { timeout: 15000 },
     );
 

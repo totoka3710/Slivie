@@ -12,6 +12,7 @@ import {
 import { SceneObject } from '@shared/schema/project';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { useUIStore } from '@renderer/store/uiStore';
+import { useI18n } from '@renderer/i18n';
 
 export interface Gizmo3DOverlayProps {
   selectedObj: SceneObject;
@@ -97,6 +98,7 @@ export const Gizmo3DOverlay: React.FC<Gizmo3DOverlayProps> = ({
   toScreen,
   testIdPrefix = 'gizmo-3d',
 }) => {
+  const { t } = useI18n();
   const worldMat = computeWorldMat4(selectedObj.id, allObjects);
   const pose = extractObjectWorldPose(worldMat);
 
@@ -383,7 +385,7 @@ export const Gizmo3DOverlay: React.FC<Gizmo3DOverlayProps> = ({
             onPointerDown={(e) => startDrag(e, 'rotate-rx')}
             data-testid={`${testIdPrefix}-ring-rx`}
           >
-            <title>Drag vertically to rotate Rx (Shift: 15° snap)</title>
+            <title>{t('gizmo3d.ringRxTitle')}</title>
           </polyline>
         )}
         {ryRingPts.length > 0 && (
@@ -396,7 +398,7 @@ export const Gizmo3DOverlay: React.FC<Gizmo3DOverlayProps> = ({
             onPointerDown={(e) => startDrag(e, 'rotate-ry')}
             data-testid={`${testIdPrefix}-ring-ry`}
           >
-            <title>Drag horizontally to rotate Ry (Shift: 15° snap)</title>
+            <title>{t('gizmo3d.ringRyTitle')}</title>
           </polyline>
         )}
         {rzRingPts.length > 0 && (
@@ -409,7 +411,7 @@ export const Gizmo3DOverlay: React.FC<Gizmo3DOverlayProps> = ({
             onPointerDown={(e) => startDrag(e, 'rotate-rz')}
             data-testid={`${testIdPrefix}-ring-rz`}
           >
-            <title>Drag to rotate Rz (Shift: 15° snap)</title>
+            <title>{t('gizmo3d.ringRzTitle')}</title>
           </polyline>
         )}
 
@@ -435,7 +437,7 @@ export const Gizmo3DOverlay: React.FC<Gizmo3DOverlayProps> = ({
           onPointerDown={(e) => startDrag(e, 'translate-x')}
           data-testid={`${testIdPrefix}-translate-x`}
         >
-          <title>Translate X Axis</title>
+          <title>{t('gizmo3d.translateXTitle')}</title>
         </circle>
         <text
           x={tipX.x + 10}
@@ -459,7 +461,7 @@ export const Gizmo3DOverlay: React.FC<Gizmo3DOverlayProps> = ({
           onPointerDown={(e) => startDrag(e, 'scale-x')}
           data-testid={`${testIdPrefix}-scale-x`}
         >
-          <title>Scale X</title>
+          <title>{t('gizmo3d.scaleXTitle')}</title>
         </rect>
 
         {/* Y Axis Arrow (Green) */}
@@ -484,7 +486,7 @@ export const Gizmo3DOverlay: React.FC<Gizmo3DOverlayProps> = ({
           onPointerDown={(e) => startDrag(e, 'translate-y')}
           data-testid={`${testIdPrefix}-translate-y`}
         >
-          <title>Translate Y Axis</title>
+          <title>{t('gizmo3d.translateYTitle')}</title>
         </circle>
         <text
           x={tipY.x + 10}
@@ -508,7 +510,7 @@ export const Gizmo3DOverlay: React.FC<Gizmo3DOverlayProps> = ({
           onPointerDown={(e) => startDrag(e, 'scale-y')}
           data-testid={`${testIdPrefix}-scale-y`}
         >
-          <title>Scale Y</title>
+          <title>{t('gizmo3d.scaleYTitle')}</title>
         </rect>
 
         {/* Z Axis Arrow (Blue) */}
@@ -533,7 +535,7 @@ export const Gizmo3DOverlay: React.FC<Gizmo3DOverlayProps> = ({
           onPointerDown={(e) => startDrag(e, 'translate-z')}
           data-testid={`${testIdPrefix}-translate-z`}
         >
-          <title>Translate Z Depth Axis</title>
+          <title>{t('gizmo3d.translateZTitle')}</title>
         </circle>
         <text
           x={tipZ.x - 16}
@@ -559,7 +561,7 @@ export const Gizmo3DOverlay: React.FC<Gizmo3DOverlayProps> = ({
           onPointerDown={(e) => startDrag(e, 'scale-uniform')}
           data-testid={`${testIdPrefix}-scale-uniform`}
         >
-          <title>Uniform 3D Scale</title>
+          <title>{t('gizmo3d.scaleUniformTitle')}</title>
         </rect>
       </svg>
 
@@ -577,7 +579,7 @@ export const Gizmo3DOverlay: React.FC<Gizmo3DOverlayProps> = ({
       >
         <div
           onPointerDown={(e) => startDrag(e, 'translate-z')}
-          title="Drag vertically to adjust 3D Z-depth"
+          title={t('gizmo3d.pillZTitle')}
           style={{
             padding: '2px 7px',
             borderRadius: 4,
@@ -595,7 +597,7 @@ export const Gizmo3DOverlay: React.FC<Gizmo3DOverlayProps> = ({
         </div>
         <div
           onPointerDown={(e) => startDrag(e, 'rotate-rx')}
-          title="Drag vertically to pitch Rx"
+          title={t('gizmo3d.pillRxTitle')}
           style={{
             padding: '2px 7px',
             borderRadius: 4,
@@ -613,7 +615,7 @@ export const Gizmo3DOverlay: React.FC<Gizmo3DOverlayProps> = ({
         </div>
         <div
           onPointerDown={(e) => startDrag(e, 'rotate-ry')}
-          title="Drag horizontally to yaw Ry"
+          title={t('gizmo3d.pillRyTitle')}
           style={{
             padding: '2px 7px',
             borderRadius: 4,
@@ -631,7 +633,7 @@ export const Gizmo3DOverlay: React.FC<Gizmo3DOverlayProps> = ({
         </div>
         <div
           onPointerDown={(e) => startDrag(e, 'rotate-rz')}
-          title="Drag to roll Rz"
+          title={t('gizmo3d.pillRzTitle')}
           style={{
             padding: '2px 7px',
             borderRadius: 4,

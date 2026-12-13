@@ -782,7 +782,7 @@ test.describe('Phase 7 High-Load Stress Benchmark, Low-Spec Software Sync & Memo
 
       // Verify UI stays responsive immediately after heavy software playback
       await mainWin.getByTestId('btn-effect-bypass').click();
-      await expect(mainWin.getByTestId('status-bar')).toContainText('EFFECT BYPASS');
+      await expect(mainWin.getByTestId('status-bar')).toContainText('エフェクトバイパス');
 
       saveBenchmarkSection('softwareRenderingBenchmark', {
         glRenderer: swInfo?.glRenderer ?? 'SwiftShader',

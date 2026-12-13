@@ -27,6 +27,7 @@ import {
   worldGlToCanvas,
 } from '@shared/math/math3d';
 import { Gizmo3DOverlay } from './Gizmo3DOverlay';
+import { useI18n } from '@renderer/i18n';
 
 export interface FreeViewViewportProps {
   isFloatingWindow?: boolean;
@@ -38,6 +39,7 @@ export const FreeViewViewport: React.FC<FreeViewViewportProps> = ({
   isFloatingWindow = false,
   bindPrimaryTestHook = false,
 }) => {
+  const { t } = useI18n();
   const project = useProjectStore((s) => s.project);
   const assetStatuses = useProjectStore((s) => s.assetStatuses);
 
@@ -443,7 +445,7 @@ export const FreeViewViewport: React.FC<FreeViewViewportProps> = ({
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
           <Compass size={13} color="var(--accent)" />
-          <span className="slv-pane-title">Free 3D View</span>
+          <span className="slv-pane-title">{t('freeview.title')}</span>
         </div>
 
         <div
@@ -459,7 +461,7 @@ export const FreeViewViewport: React.FC<FreeViewViewportProps> = ({
             className="slv-btn"
             style={{ height: 21, padding: '0 6px', fontSize: 10.5 }}
             onClick={() => applyPreset('iso')}
-            title="3/4 Isometric Orbit View"
+            title={t('freeview.isoTitle')}
             data-testid="btn-freeview-preset-iso"
           >
             3/4
@@ -468,28 +470,28 @@ export const FreeViewViewport: React.FC<FreeViewViewportProps> = ({
             className="slv-btn"
             style={{ height: 21, padding: '0 6px', fontSize: 10.5 }}
             onClick={() => applyPreset('front')}
-            title="Front View (+Z)"
+            title={t('freeview.frontTitle')}
             data-testid="btn-freeview-preset-front"
           >
-            Front
+            {t('freeview.front')}
           </button>
           <button
             className="slv-btn"
             style={{ height: 21, padding: '0 6px', fontSize: 10.5 }}
             onClick={() => applyPreset('back')}
-            title="Rear View (-Z Backface Inspection)"
+            title={t('freeview.backTitle')}
             data-testid="btn-freeview-preset-back"
           >
-            Back
+            {t('freeview.back')}
           </button>
           <button
             className="slv-btn"
             style={{ height: 21, padding: '0 6px', fontSize: 10.5 }}
             onClick={() => applyPreset('top')}
-            title="Top-Down View"
+            title={t('freeview.topTitle')}
             data-testid="btn-freeview-preset-top"
           >
-            Top
+            {t('freeview.top')}
           </button>
           <button
             className={`slv-btn ${freeViewShowHud ? 'active' : ''}`}
@@ -497,7 +499,7 @@ export const FreeViewViewport: React.FC<FreeViewViewportProps> = ({
             onClick={() =>
               useUIStore.getState().setFreeViewShowHud(!freeViewShowHud)
             }
-            title="Toggle HUD Overlay inside Free View"
+            title={t('freeview.hudTitle')}
             data-testid="btn-freeview-toggle-hud"
           >
             <Layers size={11} />
@@ -507,7 +509,7 @@ export const FreeViewViewport: React.FC<FreeViewViewportProps> = ({
             className="slv-btn slv-btn-icon"
             style={{ height: 21, minWidth: 22 }}
             onClick={() => applyPreset('iso')}
-            title="Reset Free View Orbit"
+            title={t('freeview.resetTitle')}
             data-testid="btn-freeview-reset"
           >
             <RotateCcw size={11} />
@@ -517,11 +519,11 @@ export const FreeViewViewport: React.FC<FreeViewViewportProps> = ({
               className="slv-btn"
               style={{ height: 21, padding: '0 6px', fontSize: 10.5 }}
               onClick={() => window.slivieApi?.dockPane('viewport-free')}
-              title="Re-dock Free 3D View into Main Workspace"
+              title={t('freeview.dockTitle')}
               data-testid="btn-dock-viewport-free"
             >
               <Minimize2 size={11} />
-              <span>Dock</span>
+              <span>{t('common.dock')}</span>
             </button>
           ) : (
             <button
@@ -531,7 +533,7 @@ export const FreeViewViewport: React.FC<FreeViewViewportProps> = ({
                 useUIStore.getState().setViewportMode('dual');
                 void window.slivieApi?.detachPane('viewport-free');
               }}
-              title="Open Free 3D View in Separate Window (Dual-Monitor Mode)"
+              title={t('freeview.detachTitle')}
               data-testid="btn-detach-viewport-free"
             >
               <ExternalLink size={11} />
@@ -665,9 +667,11 @@ export const FreeViewViewport: React.FC<FreeViewViewportProps> = ({
           }}
           data-testid="freeview-orbit-readout"
         >
-          Yaw {Math.round(freeViewCamera.yaw)}° · Pitch{' '}
-          {Math.round(freeViewCamera.pitch)}° · Dist{' '}
-          {Math.round(freeViewCamera.distance)}
+          {t('freeview.readout', {
+            yaw: Math.round(freeViewCamera.yaw),
+            pitch: Math.round(freeViewCamera.pitch),
+            dist: Math.round(freeViewCamera.distance),
+          })}
         </div>
 
         {/* Bottom Hint Strip */}
@@ -688,7 +692,7 @@ export const FreeViewViewport: React.FC<FreeViewViewportProps> = ({
             whiteSpace: 'nowrap',
           }}
         >
-          Drag: Orbit · Shift+Drag / Middle: Pan · Wheel: Dolly · Click Camera Label to Inspect
+          {t('freeview.hint')}
         </div>
       </div>
     </div>

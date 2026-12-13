@@ -44,37 +44,46 @@ import {
   CHART_KIND_META,
   parseTabularText,
 } from '@renderer/engine/webgl/renderers/ChartRenderer';
+import { translateChartKind, useI18n } from '@renderer/i18n';
 
-const MORPH_PRESETS: Array<{ id: MorphPresetKind; label: string }> = [
-  { id: 'circle', label: 'Circle / Ellipse' },
-  { id: 'roundedRect', label: 'Rounded Rect' },
-  { id: 'star', label: '5-Point Star' },
-  { id: 'hexagon', label: 'Hexagon' },
-  { id: 'diamond', label: 'Diamond' },
-  { id: 'heart', label: 'Heart' },
-  { id: 'arrow', label: 'Arrow' },
+const MORPH_PRESET_IDS: MorphPresetKind[] = [
+  'circle',
+  'roundedRect',
+  'star',
+  'hexagon',
+  'diamond',
+  'heart',
+  'arrow',
 ];
 
-const LATEX_PRESETS: Array<{ label: string; latex: string }> = [
+const LATEX_PRESETS: Array<{
+  labelKey:
+    | 'inspector.math.presetGaussian'
+    | 'inspector.math.presetQuadratic'
+    | 'inspector.math.presetEuler'
+    | 'inspector.math.presetMatrix'
+    | 'inspector.math.presetFourier';
+  latex: string;
+}> = [
   {
-    label: 'Gaussian Integral',
+    labelKey: 'inspector.math.presetGaussian',
     latex: '\\int_{-\\infty}^{\\infty} e^{-x^2}\\,dx = \\sqrt{\\pi}',
   },
   {
-    label: 'Quadratic Formula',
+    labelKey: 'inspector.math.presetQuadratic',
     latex: 'x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}',
   },
   {
-    label: 'Euler Identity',
+    labelKey: 'inspector.math.presetEuler',
     latex: 'e^{i\\pi} + 1 = 0',
   },
   {
-    label: '3x3 Rotation Matrix',
+    labelKey: 'inspector.math.presetMatrix',
     latex:
       'R_y(\\theta) = \\begin{pmatrix} \\cos\\theta & 0 & \\sin\\theta \\\\ 0 & 1 & 0 \\\\ -\\sin\\theta & 0 & \\cos\\theta \\end{pmatrix}',
   },
   {
-    label: 'Fourier Transform',
+    labelKey: 'inspector.math.presetFourier',
     latex:
       '\\hat{f}(\\xi) = \\int_{-\\infty}^{\\infty} f(x)\\, e^{-2\\pi i x \\xi}\\,dx',
   },
@@ -106,6 +115,7 @@ export const VectorShapeAdvancedSection: React.FC<{
   allObjects,
   currentTime,
 }) => {
+  const { t } = useI18n();
   const vertexEditObjectId = useUIStore((s) => s.vertexEditObjectId);
   const selectedVertex = useUIStore((s) => s.selectedVertex);
   const isEditingVertices = vertexEditObjectId === selectedObj.id;
@@ -144,11 +154,7 @@ export const VectorShapeAdvancedSection: React.FC<{
     }
     useProjectStore.getState().convertShapeToBezier(selectedObj.id);
     useUIStore.getState().setVertexEditObjectId(selectedObj.id);
-    useUIStore
-      .getState()
-      .setStatusMessage(
-        'Vertex Edit Mode: Drag vertices/handles, click edges to insert points',
-      );
+    useUIStore.getState().setStatusMessage(t('status.vertexEditMode'));
   };
 
   const handleBooleanOp = (op: BooleanOperation): void => {
@@ -156,18 +162,19 @@ export const VectorShapeAdvancedSection: React.FC<{
     const created = useProjectStore
       .getState()
       .applyBooleanMerge(selectedShapeIds, op);
+    const opLabel = t(`inspector.vec.bool.${op}`);
     if (created.length > 0) {
       useUIStore.getState().setVertexEditObjectId(null);
       useUIStore.getState().selectObjects(created);
       useUIStore
         .getState()
         .setStatusMessage(
-          `Boolean ${op}: created ${created.length} editable vector shape(s)`,
+          t('status.booleanCreated', { op: opLabel, count: created.length }),
         );
     } else {
       useUIStore
         .getState()
-        .setStatusMessage(`Boolean ${op} produced an empty region`);
+        .setStatusMessage(t('status.booleanEmpty', { op: opLabel }));
     }
   };
 
@@ -219,9 +226,11 @@ export const VectorShapeAdvancedSection: React.FC<{
       <div className="slv-section-header">
         <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           <Spline size={12} />
-          <span>Vector Editing, Merge & Morph</span>
+          <span>{t('inspector.vec.title')}</span>
         </span>
-        <span className="slv-badge slv-badge-glass">VECTOR</span>
+        <span className="slv-badge slv-badge-glass">
+          {t('inspector.vec.badge')}
+        </span>
       </div>
       <div className="slv-section-content">
         {/* Vertex & Bezier Handle Editing */}
@@ -235,8 +244,8 @@ export const VectorShapeAdvancedSection: React.FC<{
             <Spline size={12} />
             <span>
               {isEditingVertices
-                ? 'Exit Vertex Edit'
-                : 'Edit Vertices & Handles'}
+                ? t('inspector.vec.exitVertices')
+                : t('inspector.vec.editVertices')}
             </span>
           </button>
         </div>
@@ -256,7 +265,10 @@ export const VectorShapeAdvancedSection: React.FC<{
           >
             <div className="slv-row">
               <span style={{ fontSize: 10.5, fontWeight: 600 }}>
-                Vertex #{vertIdx + 1} / {currentSubpath.vertices.length}
+                {t('inspector.vec.vertexIndex', {
+                  index: vertIdx + 1,
+                  total: currentSubpath.vertices.length,
+                })}
               </span>
               <div style={{ display: 'flex', gap: 3 }}>
                 <button
@@ -272,7 +284,7 @@ export const VectorShapeAdvancedSection: React.FC<{
                       .getState()
                       .updateShapeBezierPath(selectedObj.id, next);
                   }}
-                  title="Toggle Smooth Bezier / Corner"
+                  title={t('vertex.smoothTitle')}
                 >
                   <CornerDownRight size={10} />
                 </button>
@@ -290,7 +302,7 @@ export const VectorShapeAdvancedSection: React.FC<{
                       .getState()
                       .updateShapeBezierPath(selectedObj.id, next);
                   }}
-                  title="Insert Point"
+                  title={t('vertex.addPtTitle')}
                 >
                   <Plus size={10} />
                 </button>
@@ -311,7 +323,7 @@ export const VectorShapeAdvancedSection: React.FC<{
                       vertexIndex: Math.max(0, vertIdx - 1),
                     });
                   }}
-                  title="Delete Point"
+                  title={t('vertex.deletePtTitle')}
                 >
                   <Trash2 size={10} />
                 </button>
@@ -408,10 +420,12 @@ export const VectorShapeAdvancedSection: React.FC<{
         >
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             <Combine size={11} />
-            <span>Merge Shapes (図形の結合 5種)</span>
+            <span>{t('inspector.vec.mergeTitle')}</span>
           </span>
           <span>
-            {selectedShapeIds.length} selected
+            {t('inspector.vec.selectedCount', {
+              count: selectedShapeIds.length,
+            })}
           </span>
         </div>
         <div
@@ -419,35 +433,32 @@ export const VectorShapeAdvancedSection: React.FC<{
           data-testid="boolean-ops-group"
         >
           {(
-            [
-              ['unite', '合体 Union'],
-              ['subtract', '型抜き Subtract'],
-              ['intersect', '重なり Intersect'],
-              ['exclude', '単純型抜き Exclude'],
-              ['fragment', '切り出し Fragment'],
-            ] as Array<[BooleanOperation, string]>
-          ).map(([op, label]) => (
-            <button
-              key={op}
-              className="slv-btn"
-              style={{
-                flex: '1 1 46%',
-                height: 24,
-                fontSize: 10.5,
-                padding: '0 6px',
-              }}
-              disabled={selectedShapeIds.length < 2}
-              onClick={() => handleBooleanOp(op)}
-              title={
-                selectedShapeIds.length < 2
-                  ? 'Shift/Ctrl-select 2+ shapes to perform Merge Shapes'
-                  : `Execute ${label}`
-              }
-              data-testid={`btn-bool-${op}`}
-            >
-              {label}
-            </button>
-          ))}
+            ['unite', 'subtract', 'intersect', 'exclude', 'fragment'] as BooleanOperation[]
+          ).map((op) => {
+            const label = t(`inspector.vec.bool.${op}`);
+            return (
+              <button
+                key={op}
+                className="slv-btn"
+                style={{
+                  flex: '1 1 46%',
+                  height: 24,
+                  fontSize: 10.5,
+                  padding: '0 6px',
+                }}
+                disabled={selectedShapeIds.length < 2}
+                onClick={() => handleBooleanOp(op)}
+                title={
+                  selectedShapeIds.length < 2
+                    ? t('inspector.vec.boolNeedTwo')
+                    : t('inspector.vec.boolRunTitle', { label })
+                }
+                data-testid={`btn-bool-${op}`}
+              >
+                {label}
+              </button>
+            );
+          })}
         </div>
 
         {/* Vertex Path Morphing (頂点パスモーフィング) */}
@@ -459,7 +470,7 @@ export const VectorShapeAdvancedSection: React.FC<{
             marginTop: 4,
           }}
         >
-          Vertex Path Morphing (形状A → 形状B)
+          {t('inspector.vec.morphTitle')}
         </div>
         <div className="slv-row">
           <select
@@ -486,21 +497,23 @@ export const VectorShapeAdvancedSection: React.FC<{
           >
             <option value="">
               {selectedObj.morphTargetPath
-                ? 'Change Morph Target...'
-                : 'Set Morph Target...'}
+                ? t('inspector.vec.morphChange')
+                : t('inspector.vec.morphSet')}
             </option>
-            <optgroup label="Built-in Morph Presets">
-              {MORPH_PRESETS.map((p) => (
-                <option key={p.id} value={`preset:${p.id}`}>
-                  Preset: {p.label}
+            <optgroup label={t('inspector.vec.morphPresetsGroup')}>
+              {MORPH_PRESET_IDS.map((pid) => (
+                <option key={pid} value={`preset:${pid}`}>
+                  {t('inspector.vec.morphPresetItem', {
+                    label: t(`inspector.vec.morphPreset.${pid}`),
+                  })}
                 </option>
               ))}
             </optgroup>
             {otherShapes.length > 0 && (
-              <optgroup label="Scene Shapes">
+              <optgroup label={t('inspector.vec.morphSceneGroup')}>
                 {otherShapes.map((s) => (
                   <option key={s.id} value={`shape:${s.id}`}>
-                    Shape: {s.name}
+                    {t('inspector.vec.morphShapeItem', { name: s.name })}
                   </option>
                 ))}
               </optgroup>
@@ -513,7 +526,7 @@ export const VectorShapeAdvancedSection: React.FC<{
               onClick={() =>
                 useProjectStore.getState().clearShapeMorphTarget(selectedObj.id)
               }
-              title="Clear Morph Target"
+              title={t('inspector.vec.morphClearTitle')}
               data-testid="btn-clear-morph-target"
             >
               <Trash2 size={12} />
@@ -545,7 +558,7 @@ export const VectorShapeAdvancedSection: React.FC<{
               data-testid="btn-add-morph-anim"
             >
               <Sparkles size={11} />
-              <span>Create Morph Keyframe Clip (0% → 100%)</span>
+              <span>{t('inspector.vec.morphCreateClip')}</span>
             </button>
           </>
         )}
@@ -562,6 +575,7 @@ export const TextAdvancedSection: React.FC<{
   selectedObj: TextObject;
   evaluatedObj: TextObject;
 }> = ({ selectedObj, evaluatedObj }) => {
+  const { t } = useI18n();
   const update = (
     patch: Parameters<ReturnType<typeof useProjectStore.getState>['updateTextProps']>[1],
     tx?: string,
@@ -574,9 +588,11 @@ export const TextAdvancedSection: React.FC<{
       <div className="slv-section-header">
         <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           <Type size={12} />
-          <span>Typography & Kinetic Text</span>
+          <span>{t('inspector.text.title')}</span>
         </span>
-        <span className="slv-badge slv-badge-glass">TEXT</span>
+        <span className="slv-badge slv-badge-glass">
+          {t('inspector.objType.text')}
+        </span>
       </div>
       <div className="slv-section-content">
         <textarea
@@ -589,7 +605,7 @@ export const TextAdvancedSection: React.FC<{
         />
 
         <div className="slv-row">
-          <span>Font</span>
+          <span>{t('inspector.text.font')}</span>
           <select
             className="slv-select"
             style={{ flex: 1 }}
@@ -607,7 +623,7 @@ export const TextAdvancedSection: React.FC<{
 
         <div className="slv-grid-2">
           <ScrubNumberInput
-            label="Size"
+            label={t('inspector.text.size')}
             value={evaluatedObj.fontSize}
             min={8}
             max={400}
@@ -617,7 +633,7 @@ export const TextAdvancedSection: React.FC<{
             testId="scrub-text-size"
           />
           <ScrubNumberInput
-            label="Weight"
+            label={t('inspector.text.weight')}
             value={selectedObj.fontWeight}
             min={100}
             max={900}
@@ -627,7 +643,7 @@ export const TextAdvancedSection: React.FC<{
             testId="scrub-text-weight"
           />
           <ScrubNumberInput
-            label="Track"
+            label={t('inspector.text.track')}
             value={evaluatedObj.letterSpacing}
             min={-20}
             max={120}
@@ -637,7 +653,7 @@ export const TextAdvancedSection: React.FC<{
             testId="scrub-text-letter-spacing"
           />
           <ScrubNumberInput
-            label="Line H"
+            label={t('inspector.text.lineH')}
             value={evaluatedObj.lineHeight}
             min={0.8}
             max={3.5}
@@ -649,7 +665,7 @@ export const TextAdvancedSection: React.FC<{
         </div>
 
         <div className="slv-row">
-          <span>Color & Align</span>
+          <span>{t('inspector.text.colorAlign')}</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <input
               type="color"
@@ -667,9 +683,9 @@ export const TextAdvancedSection: React.FC<{
               }
               data-testid="select-text-align"
             >
-              <option value="left">Left</option>
-              <option value="center">Center</option>
-              <option value="right">Right</option>
+              <option value="left">{t('inspector.text.alignLeft')}</option>
+              <option value="center">{t('inspector.text.alignCenter')}</option>
+              <option value="right">{t('inspector.text.alignRight')}</option>
             </select>
           </div>
         </div>
@@ -683,11 +699,11 @@ export const TextAdvancedSection: React.FC<{
             marginTop: 4,
           }}
         >
-          Per-Character Animation (1文字単位演出)
+          {t('inspector.text.perCharTitle')}
         </div>
         <div className="slv-grid-2">
           <ScrubNumberInput
-            label="Prog"
+            label={t('inspector.text.prog')}
             value={Math.round(evaluatedObj.charAnimProgress * 100)}
             min={0}
             max={100}
@@ -698,7 +714,7 @@ export const TextAdvancedSection: React.FC<{
             testId="scrub-text-char-progress"
           />
           <ScrubNumberInput
-            label="Stagger"
+            label={t('inspector.text.stagger')}
             value={Math.round(evaluatedObj.charStagger * 100)}
             min={0}
             max={92}
@@ -709,7 +725,7 @@ export const TextAdvancedSection: React.FC<{
             testId="scrub-text-char-stagger"
           />
           <ScrubNumberInput
-            label="Off X"
+            label={t('inspector.text.offX')}
             value={evaluatedObj.charOffset.x}
             step={2}
             unit="px"
@@ -719,7 +735,7 @@ export const TextAdvancedSection: React.FC<{
             testId="scrub-text-char-offx"
           />
           <ScrubNumberInput
-            label="Off Y"
+            label={t('inspector.text.offY')}
             value={evaluatedObj.charOffset.y}
             step={2}
             unit="px"
@@ -729,7 +745,7 @@ export const TextAdvancedSection: React.FC<{
             testId="scrub-text-char-offy"
           />
           <ScrubNumberInput
-            label="Scale"
+            label={t('inspector.text.scale')}
             value={evaluatedObj.charScale}
             min={0.05}
             max={4}
@@ -739,7 +755,7 @@ export const TextAdvancedSection: React.FC<{
             testId="scrub-text-char-scale"
           />
           <ScrubNumberInput
-            label="Rot"
+            label={t('inspector.text.rot')}
             value={evaluatedObj.charRotate}
             min={-360}
             max={360}
@@ -750,7 +766,7 @@ export const TextAdvancedSection: React.FC<{
           />
         </div>
         <ScrubNumberInput
-          label="Start Opacity"
+          label={t('inspector.text.startOpacity')}
           value={Math.round(evaluatedObj.charOpacity * 100)}
           min={0}
           max={100}
@@ -770,12 +786,12 @@ export const TextAdvancedSection: React.FC<{
             marginTop: 4,
           }}
         >
-          Typewriter Reveal (タイピング風表示)
+          {t('inspector.text.typewriterTitle')}
         </div>
         <div className="slv-row">
           <div style={{ flex: 1 }}>
             <ScrubNumberInput
-              label="Type"
+              label={t('inspector.text.type')}
               value={Math.round(evaluatedObj.typewriterProgress * 100)}
               min={0}
               max={100}
@@ -802,7 +818,7 @@ export const TextAdvancedSection: React.FC<{
               checked={selectedObj.typewriterCursor !== false}
               onChange={(e) => update({ typewriterCursor: e.target.checked })}
             />
-            <span>Caret</span>
+            <span>{t('inspector.text.caret')}</span>
           </label>
         </div>
 
@@ -812,7 +828,7 @@ export const TextAdvancedSection: React.FC<{
           style={{ cursor: 'pointer', marginTop: 4 }}
         >
           <span style={{ fontSize: 10.5, fontWeight: 600 }}>
-            Numeric Count-Up (数値カウントアップ)
+            {t('inspector.text.countUpTitle')}
           </span>
           <input
             type="checkbox"
@@ -825,21 +841,21 @@ export const TextAdvancedSection: React.FC<{
           <>
             <div className="slv-grid-2">
               <ScrubNumberInput
-                label="From"
+                label={t('inspector.text.from')}
                 value={selectedObj.countFrom}
                 step={1}
                 onChange={(countFrom, tx) => update({ countFrom }, tx)}
                 testId="scrub-text-count-from"
               />
               <ScrubNumberInput
-                label="To"
+                label={t('inspector.text.to')}
                 value={selectedObj.countTo}
                 step={1}
                 onChange={(countTo, tx) => update({ countTo }, tx)}
                 testId="scrub-text-count-to"
               />
               <ScrubNumberInput
-                label="Prog"
+                label={t('inspector.text.prog')}
                 value={Math.round(evaluatedObj.countProgress * 100)}
                 min={0}
                 max={100}
@@ -852,7 +868,7 @@ export const TextAdvancedSection: React.FC<{
                 testId="scrub-text-count-progress"
               />
               <ScrubNumberInput
-                label="Dec"
+                label={t('inspector.text.dec')}
                 value={selectedObj.decimals}
                 min={0}
                 max={4}
@@ -864,14 +880,14 @@ export const TextAdvancedSection: React.FC<{
             <div className="slv-grid-2">
               <input
                 className="slv-input"
-                placeholder="Prefix (e.g. $)"
+                placeholder={t('inspector.text.prefixPlaceholder')}
                 value={selectedObj.prefix}
                 onChange={(e) => update({ prefix: e.target.value })}
                 data-testid="input-text-count-prefix"
               />
               <input
                 className="slv-input"
-                placeholder="Suffix (e.g. %)"
+                placeholder={t('inspector.text.suffixPlaceholder')}
                 value={selectedObj.suffix}
                 onChange={(e) => update({ suffix: e.target.value })}
                 data-testid="input-text-count-suffix"
@@ -886,7 +902,7 @@ export const TextAdvancedSection: React.FC<{
           style={{ cursor: 'pointer', marginTop: 4 }}
         >
           <span style={{ fontSize: 10.5, fontWeight: 600 }}>
-            Text Interpolation (テキスト補間)
+            {t('inspector.text.morphTitle')}
           </span>
           <input
             type="checkbox"
@@ -899,7 +915,7 @@ export const TextAdvancedSection: React.FC<{
           <>
             <input
               className="slv-input"
-              placeholder="Target text to interpolate into..."
+              placeholder={t('inspector.text.morphPlaceholder')}
               value={selectedObj.textMorphTarget ?? ''}
               onChange={(e) => update({ textMorphTarget: e.target.value })}
               data-testid="input-text-morph-target"
@@ -929,18 +945,18 @@ export const TextAdvancedSection: React.FC<{
             marginTop: 4,
           }}
         >
-          Specific Line Highlight (特定行ハイライト)
+          {t('inspector.text.highlightTitle')}
         </div>
         <input
           className="slv-input"
-          placeholder='Lines e.g. "2" or "1, 3-4" (empty = all)'
+          placeholder={t('inspector.text.highlightPlaceholder')}
           value={selectedObj.highlightLines}
           onChange={(e) => update({ highlightLines: e.target.value })}
           data-testid="input-text-highlight-lines"
         />
         <div className="slv-grid-2">
           <ScrubNumberInput
-            label="Dim α"
+            label={t('inspector.text.dimAlpha')}
             value={Math.round(evaluatedObj.dimOpacity * 100)}
             min={0}
             max={100}
@@ -951,7 +967,7 @@ export const TextAdvancedSection: React.FC<{
             testId="scrub-text-dim-opacity"
           />
           <ScrubNumberInput
-            label="Dim Blur"
+            label={t('inspector.text.dimBlur')}
             value={evaluatedObj.dimBlur}
             min={0}
             max={32}
@@ -974,6 +990,7 @@ export const MathAdvancedSection: React.FC<{
   selectedObj: MathObject;
   evaluatedObj: MathObject;
 }> = ({ selectedObj, evaluatedObj }) => {
+  const { t } = useI18n();
   const compiled = useMemo(
     () =>
       compileLatexToSvg(selectedObj.latex, {
@@ -995,15 +1012,18 @@ export const MathAdvancedSection: React.FC<{
       <div className="slv-section-header">
         <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           <Sigma size={12} />
-          <span>LaTeX Equation (MathJax SVG)</span>
+          <span>{t('inspector.math.title')}</span>
         </span>
         <span
           className={`slv-badge ${
             compiled.error ? 'slv-badge-offline' : 'slv-badge-online'
           }`}
           data-testid="badge-math-status"
+          data-status={compiled.error ? 'error' : 'ok'}
         >
-          {compiled.error ? 'SYNTAX ERR' : 'VECTOR OK'}
+          {compiled.error
+            ? t('inspector.math.errBadge')
+            : t('inspector.math.okBadge')}
         </span>
       </div>
       <div className="slv-section-content">
@@ -1037,7 +1057,7 @@ export const MathAdvancedSection: React.FC<{
         )}
 
         <div className="slv-row">
-          <span>Presets</span>
+          <span>{t('inspector.math.presets')}</span>
           <select
             className="slv-select"
             style={{ flex: 1 }}
@@ -1048,10 +1068,10 @@ export const MathAdvancedSection: React.FC<{
             }}
             data-testid="select-math-preset"
           >
-            <option value="">Insert Formula Preset...</option>
+            <option value="">{t('inspector.math.insertPreset')}</option>
             {LATEX_PRESETS.map((p) => (
-              <option key={p.label} value={p.latex}>
-                {p.label}
+              <option key={p.labelKey} value={p.latex}>
+                {t(p.labelKey)}
               </option>
             ))}
           </select>
@@ -1059,7 +1079,7 @@ export const MathAdvancedSection: React.FC<{
 
         <div className="slv-grid-2">
           <ScrubNumberInput
-            label="Size"
+            label={t('inspector.text.size')}
             value={evaluatedObj.fontSize}
             min={12}
             max={400}
@@ -1069,7 +1089,7 @@ export const MathAdvancedSection: React.FC<{
             testId="scrub-math-size"
           />
           <ScrubNumberInput
-            label="Radius"
+            label={t('inspector.obj.cornerRadius')}
             value={selectedObj.cornerRadius ?? 20}
             min={0}
             max={200}
@@ -1080,7 +1100,7 @@ export const MathAdvancedSection: React.FC<{
         </div>
 
         <div className="slv-row">
-          <span>Equation Color</span>
+          <span>{t('inspector.math.color')}</span>
           <input
             type="color"
             value={evaluatedObj.color}
@@ -1090,7 +1110,7 @@ export const MathAdvancedSection: React.FC<{
         </div>
 
         <label className="slv-row" style={{ cursor: 'pointer' }}>
-          <span>Display Mode (Block Math)</span>
+          <span>{t('inspector.math.displayMode')}</span>
           <input
             type="checkbox"
             checked={selectedObj.displayMode}
@@ -1111,6 +1131,7 @@ export const CodeAdvancedSection: React.FC<{
   selectedObj: CodeObject;
   evaluatedObj: CodeObject;
 }> = ({ selectedObj, evaluatedObj }) => {
+  const { t } = useI18n();
   const update = (
     patch: Parameters<ReturnType<typeof useProjectStore.getState>['updateCodeProps']>[1],
     tx?: string,
@@ -1123,9 +1144,11 @@ export const CodeAdvancedSection: React.FC<{
       <div className="slv-section-header">
         <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           <Code2 size={12} />
-          <span>Code Block & Syntax Highlight</span>
+          <span>{t('inspector.code.title')}</span>
         </span>
-        <span className="slv-badge slv-badge-glass">CODE</span>
+        <span className="slv-badge slv-badge-glass">
+          {t('inspector.objType.code')}
+        </span>
       </div>
       <div className="slv-section-content">
         <div className="slv-grid-2">
@@ -1179,7 +1202,7 @@ export const CodeAdvancedSection: React.FC<{
 
         <div className="slv-grid-2">
           <ScrubNumberInput
-            label="Size"
+            label={t('inspector.text.size')}
             value={evaluatedObj.fontSize}
             min={9}
             max={120}
@@ -1189,7 +1212,7 @@ export const CodeAdvancedSection: React.FC<{
             testId="scrub-code-size"
           />
           <ScrubNumberInput
-            label="Radius"
+            label={t('inspector.obj.cornerRadius')}
             value={selectedObj.cornerRadius ?? 18}
             min={0}
             max={160}
@@ -1200,7 +1223,7 @@ export const CodeAdvancedSection: React.FC<{
         </div>
 
         <label className="slv-row" style={{ cursor: 'pointer' }}>
-          <span>Show Line Numbers (行番号)</span>
+          <span>{t('inspector.code.lineNumbers')}</span>
           <input
             type="checkbox"
             checked={selectedObj.showLineNumbers}
@@ -1217,18 +1240,18 @@ export const CodeAdvancedSection: React.FC<{
             marginTop: 4,
           }}
         >
-          Specific Line Highlight (特定行ハイライト)
+          {t('inspector.text.highlightTitle')}
         </div>
         <input
           className="slv-input"
-          placeholder='Lines e.g. "2-3" or "1,4" (empty = all)'
+          placeholder={t('inspector.code.highlightPlaceholder')}
           value={selectedObj.highlightLines}
           onChange={(e) => update({ highlightLines: e.target.value })}
           data-testid="input-code-highlight-lines"
         />
         <div className="slv-grid-2">
           <ScrubNumberInput
-            label="Dim α"
+            label={t('inspector.text.dimAlpha')}
             value={Math.round(evaluatedObj.dimOpacity * 100)}
             min={0}
             max={100}
@@ -1239,7 +1262,7 @@ export const CodeAdvancedSection: React.FC<{
             testId="scrub-code-dim-opacity"
           />
           <ScrubNumberInput
-            label="Dim Blur"
+            label={t('inspector.text.dimBlur')}
             value={evaluatedObj.dimBlur}
             min={0}
             max={32}
@@ -1262,6 +1285,7 @@ export const ChartAdvancedSection: React.FC<{
   selectedObj: ChartObject;
   evaluatedObj: ChartObject;
 }> = ({ selectedObj, evaluatedObj }) => {
+  const { locale, t } = useI18n();
   const [quickPaste, setQuickPaste] = useState('');
 
   const update = (
@@ -1276,11 +1300,12 @@ export const ChartAdvancedSection: React.FC<{
     if (parsed.length >= 2) {
       update({ tableData: parsed });
       setQuickPaste('');
-      useUIStore
-        .getState()
-        .setStatusMessage(
-          `Applied pasted table (${parsed.length} rows × ${parsed[0].length} cols)`,
-        );
+      useUIStore.getState().setStatusMessage(
+        t('status.chartTablePasted', {
+          rows: parsed.length,
+          cols: parsed[0].length,
+        }),
+      );
     }
   };
 
@@ -1289,13 +1314,15 @@ export const ChartAdvancedSection: React.FC<{
       <div className="slv-section-header">
         <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           <BarChart3 size={12} />
-          <span>Chart (全9種) & Data Table</span>
+          <span>{t('inspector.chart.title')}</span>
         </span>
-        <span className="slv-badge slv-badge-glass">CHART</span>
+        <span className="slv-badge slv-badge-glass">
+          {t('inspector.objType.chart')}
+        </span>
       </div>
       <div className="slv-section-content">
         <div className="slv-row">
-          <span>Type</span>
+          <span>{t('inspector.chart.type')}</span>
           <select
             className="slv-select"
             style={{ flex: 1 }}
@@ -1308,7 +1335,7 @@ export const ChartAdvancedSection: React.FC<{
           >
             {CHART_KIND_META.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.label}
+                {translateChartKind(locale, c.id, c.label)}
               </option>
             ))}
           </select>
@@ -1316,7 +1343,7 @@ export const ChartAdvancedSection: React.FC<{
 
         <input
           className="slv-input"
-          placeholder="Chart Title"
+          placeholder={t('inspector.chart.titlePlaceholder')}
           value={selectedObj.title ?? ''}
           onChange={(e) => update({ title: e.target.value }, 'chart_title')}
           data-testid="input-chart-title"
@@ -1330,7 +1357,7 @@ export const ChartAdvancedSection: React.FC<{
               onChange={(e) => update({ showLegend: e.target.checked })}
               data-testid="checkbox-chart-legend"
             />
-            <span>Legend</span>
+            <span>{t('inspector.chart.legend')}</span>
           </label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
             <input
@@ -1339,7 +1366,7 @@ export const ChartAdvancedSection: React.FC<{
               onChange={(e) => update({ showGrid: e.target.checked })}
               data-testid="checkbox-chart-grid"
             />
-            <span>Grid</span>
+            <span>{t('inspector.chart.grid')}</span>
           </label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
             <input
@@ -1348,7 +1375,7 @@ export const ChartAdvancedSection: React.FC<{
               onChange={(e) => update({ showValues: e.target.checked })}
               data-testid="checkbox-chart-values"
             />
-            <span>Labels</span>
+            <span>{t('inspector.chart.labels')}</span>
           </label>
         </div>
 
@@ -1361,10 +1388,10 @@ export const ChartAdvancedSection: React.FC<{
             marginTop: 4,
           }}
         >
-          Element Animation (要素別アニメーション)
+          {t('inspector.chart.animTitle')}
         </div>
         <div className="slv-row">
-          <span>Style</span>
+          <span>{t('inspector.chart.style')}</span>
           <select
             className="slv-select"
             value={selectedObj.revealStyle}
@@ -1375,14 +1402,14 @@ export const ChartAdvancedSection: React.FC<{
             }
             data-testid="select-chart-reveal-style"
           >
-            <option value="grow">Grow (伸縮)</option>
-            <option value="sweep">Sweep (スイープ)</option>
-            <option value="fade">Fade (フェード)</option>
+            <option value="grow">{t('inspector.chart.styleGrow')}</option>
+            <option value="sweep">{t('inspector.chart.styleSweep')}</option>
+            <option value="fade">{t('inspector.chart.styleFade')}</option>
           </select>
         </div>
         <div className="slv-grid-2">
           <ScrubNumberInput
-            label="Reveal"
+            label={t('inspector.chart.reveal')}
             value={Math.round(evaluatedObj.revealProgress * 100)}
             min={0}
             max={100}
@@ -1393,7 +1420,7 @@ export const ChartAdvancedSection: React.FC<{
             testId="scrub-chart-reveal-progress"
           />
           <ScrubNumberInput
-            label="Stagger"
+            label={t('inspector.text.stagger')}
             value={Math.round(evaluatedObj.elementStagger * 100)}
             min={0}
             max={90}
@@ -1414,8 +1441,10 @@ export const ChartAdvancedSection: React.FC<{
             marginTop: 4,
           }}
         >
-          Data Table ({selectedObj.tableData.length}×
-          {selectedObj.tableData[0]?.length ?? 0})
+          {t('inspector.chart.dataTable', {
+            rows: selectedObj.tableData.length,
+            cols: selectedObj.tableData[0]?.length ?? 0,
+          })}
         </div>
         <div className="slv-row">
           <button
@@ -1425,7 +1454,7 @@ export const ChartAdvancedSection: React.FC<{
             data-testid="btn-open-chart-table-modal"
           >
             <Table2 size={12} />
-            <span>Edit Data Table...</span>
+            <span>{t('inspector.chart.editTable')}</span>
           </button>
           <button
             className="slv-btn"
@@ -1434,10 +1463,10 @@ export const ChartAdvancedSection: React.FC<{
                 tableData: getDefaultChartTableData(selectedObj.chartType),
               })
             }
-            title="Load Sample Dataset for Current Chart Type"
+            title={t('inspector.chart.loadSampleTitle')}
             data-testid="btn-chart-load-sample"
           >
-            Sample
+            {t('common.sample')}
           </button>
         </div>
 
@@ -1451,7 +1480,7 @@ export const ChartAdvancedSection: React.FC<{
             fontFamily: 'Consolas, monospace',
             fontSize: 10.5,
           }}
-          placeholder="Quick paste Excel TSV or CSV here..."
+          placeholder={t('inspector.chart.quickPastePlaceholder')}
           value={quickPaste}
           onChange={(e) => setQuickPaste(e.target.value)}
           data-testid="textarea-chart-quick-paste"
@@ -1463,7 +1492,7 @@ export const ChartAdvancedSection: React.FC<{
             onClick={handleApplyQuickPaste}
             data-testid="btn-chart-apply-quick-paste"
           >
-            Apply Pasted TSV / CSV
+            {t('inspector.chart.applyPaste')}
           </button>
         )}
       </div>

@@ -25,6 +25,7 @@ import {
 } from './store/windowSync';
 import { useMasterPlaybackLoop } from './engine/useMasterPlaybackLoop';
 import { attachOfflineExportRendererBridge } from './engine/export/OfflineWebGLRenderer';
+import { translateWindowTitle, useI18n } from './i18n';
 import { DetachablePaneId } from '@shared/ipc/channels';
 
 export const App: React.FC = () => {
@@ -50,6 +51,7 @@ export const App: React.FC = () => {
   const sourceFormat = useProjectStore((s) => s.sourceFormat);
   const assetStatuses = useProjectStore((s) => s.assetStatuses);
 
+  const { locale, t } = useI18n();
   const theme = useUIStore((s) => s.theme);
   const leftWidth = useUIStore((s) => s.leftPaneWidth);
   const leftCollapsed = useUIStore((s) => s.leftPaneCollapsed);
@@ -70,6 +72,20 @@ export const App: React.FC = () => {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+
+  // Sync document language & window title across Main, Floating, Audience & Presenter windows
+  useEffect(() => {
+    document.documentElement.lang = locale;
+    document.documentElement.dataset.locale = locale;
+    const mode = windowParams.isAudience
+      ? 'audience'
+      : windowParams.isPresenter
+        ? 'presenter'
+        : windowParams.isFloating
+          ? 'floating'
+          : 'main';
+    document.title = translateWindowTitle(locale, mode, windowParams.pane);
+  }, [locale, windowParams.isAudience, windowParams.isPresenter, windowParams.isFloating, windowParams.pane]);
 
   // Multi-window BroadcastChannel synchronization + IPC detached panes list + load user presets
   useEffect(() => {
@@ -97,7 +113,7 @@ export const App: React.FC = () => {
         presStore.setWindowStatus(status);
         if (isMainWindow && !status.active && presStore.active) {
           presStore.endSession();
-          useUIStore.getState().setStatusMessage('Presentation Ended');
+          useUIStore.getState().setStatusMessage(t('status.presentationEnded'));
         }
       });
 
@@ -334,24 +350,28 @@ export const App: React.FC = () => {
             <button
               className="slv-btn slv-btn-icon"
               onClick={() => window.slivieApi?.dockPane('left')}
-              title="Re-dock Assets & Outliner"
+              title={t('app.rail.leftDetachedTitle')}
               data-testid="btn-redock-left"
             >
               <Minimize2 size={14} />
             </button>
-            <span className="slv-pane-collapsed-label">Outliner (Floating)</span>
+            <span className="slv-pane-collapsed-label">
+              {t('app.rail.leftDetached')}
+            </span>
           </div>
         ) : leftCollapsed ? (
           <div className="slv-pane-collapsed-rail" data-testid="rail-collapsed-left">
             <button
               className="slv-btn slv-btn-icon"
               onClick={() => useUIStore.getState().setLeftPaneCollapsed(false)}
-              title="Expand Assets & Outliner"
+              title={t('app.rail.leftCollapsedTitle')}
               data-testid="btn-expand-left"
             >
               <PanelLeftOpen size={14} />
             </button>
-            <span className="slv-pane-collapsed-label">Assets & Outliner</span>
+            <span className="slv-pane-collapsed-label">
+              {t('app.rail.leftCollapsed')}
+            </span>
           </div>
         ) : (
           <>
@@ -375,24 +395,28 @@ export const App: React.FC = () => {
             <button
               className="slv-btn slv-btn-icon"
               onClick={() => window.slivieApi?.dockPane('inspector')}
-              title="Re-dock Inspector"
+              title={t('app.rail.inspectorDetachedTitle')}
               data-testid="btn-redock-inspector"
             >
               <Minimize2 size={14} />
             </button>
-            <span className="slv-pane-collapsed-label">Inspector (Floating)</span>
+            <span className="slv-pane-collapsed-label">
+              {t('app.rail.inspectorDetached')}
+            </span>
           </div>
         ) : rightCollapsed ? (
           <div className="slv-pane-collapsed-rail" data-testid="rail-collapsed-inspector">
             <button
               className="slv-btn slv-btn-icon"
               onClick={() => useUIStore.getState().setRightPaneCollapsed(false)}
-              title="Expand Inspector"
+              title={t('app.rail.inspectorCollapsedTitle')}
               data-testid="btn-expand-inspector"
             >
               <PanelRightOpen size={14} />
             </button>
-            <span className="slv-pane-collapsed-label">Inspector</span>
+            <span className="slv-pane-collapsed-label">
+              {t('app.rail.inspectorCollapsed')}
+            </span>
           </div>
         ) : (
           <>
@@ -415,14 +439,14 @@ export const App: React.FC = () => {
           style={{ borderTop: '1px solid var(--border-subtle)' }}
           data-testid="bar-detached-timeline"
         >
-          <span className="slv-pane-title">Timeline (Floating in Separate Window)</span>
+          <span className="slv-pane-title">{t('app.bar.timelineDetached')}</span>
           <button
             className="slv-btn"
             onClick={() => window.slivieApi?.dockPane('timeline')}
             data-testid="btn-redock-timeline"
           >
             <Minimize2 size={13} />
-            <span>Re-dock Timeline</span>
+            <span>{t('app.bar.timelineRedock')}</span>
           </button>
         </div>
       ) : timelineCollapsed ? (
@@ -431,14 +455,14 @@ export const App: React.FC = () => {
           style={{ borderTop: '1px solid var(--border-subtle)' }}
           data-testid="bar-collapsed-timeline"
         >
-          <span className="slv-pane-title">Timeline (Collapsed)</span>
+          <span className="slv-pane-title">{t('app.bar.timelineCollapsed')}</span>
           <button
             className="slv-btn"
             onClick={() => useUIStore.getState().setTimelineCollapsed(false)}
             data-testid="btn-expand-timeline"
           >
             <PanelBottomOpen size={13} />
-            <span>Expand Timeline</span>
+            <span>{t('app.bar.timelineExpand')}</span>
           </button>
         </div>
       ) : (
@@ -456,13 +480,19 @@ export const App: React.FC = () => {
 
       {/* Status Footer */}
       <footer className="slv-statusbar" data-testid="status-bar">
-        <span>{statusMessage}</span>
+        <span>{statusMessage || t('status.ready')}</span>
         <span>
           {project.meta.name} · {project.settings.width}×{project.settings.height}{' '}
-          @ {project.settings.fps}fps · Quality: {previewQuality.toUpperCase()}
-          {effectBypass ? ' (EFFECT BYPASS)' : ''} · Format:{' '}
-          {sourceFormat.toUpperCase()}
-          {offlineCount > 0 ? ` · ⚠ ${offlineCount} Media Offline` : ''}
+          @ {project.settings.fps}fps · {t('app.status.quality')}:{' '}
+          {t(`app.status.quality.${previewQuality}`)}
+          {effectBypass ? t('app.status.effectBypass') : ''} ·{' '}
+          {t('app.status.format')}:{' '}
+          {sourceFormat === 'unsaved'
+            ? t('app.status.formatUnsaved')
+            : sourceFormat.toUpperCase()}
+          {offlineCount > 0
+            ? ` · ${t('app.status.mediaOfflineCount', { count: offlineCount })}`
+            : ''}
         </span>
       </footer>
 

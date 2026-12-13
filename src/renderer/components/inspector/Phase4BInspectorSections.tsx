@@ -25,6 +25,7 @@ import {
 } from '@shared/schema/project';
 import { BUILTIN_SAMPLE_SCRIPTS } from '@shared/script/builtinSampleScripts';
 import { isScriptCompatibleWithObject } from '@shared/script/scriptEngine';
+import { useI18n } from '@renderer/i18n';
 
 // ============================================================================
 // 1. Image Object Advanced Editing (Crop, Corner Radius, Grading + Hue, Chroma Key)
@@ -37,6 +38,7 @@ export const ImageAdvancedSection: React.FC<{
   assetStatus?: AssetAvailabilityInfo;
   currentTime: number;
 }> = ({ selectedObj, evaluatedObj, asset, assetStatus, currentTime }) => {
+  const { t } = useI18n();
   const isOnline = Boolean(assetStatus?.online);
 
   const addKeyframe = (property: string, value: number | string): void => {
@@ -50,11 +52,12 @@ export const ImageAdvancedSection: React.FC<{
       );
     if (cid) {
       useUIStore.getState().setExpandedClipId(cid);
-      useUIStore
-        .getState()
-        .setStatusMessage(
-          `Keyframed ${property} at ${currentTime.toFixed(2)}s`,
-        );
+      useUIStore.getState().setStatusMessage(
+        t('status.propertyKeyframed', {
+          property,
+          time: currentTime.toFixed(2),
+        }),
+      );
     }
   };
 
@@ -63,15 +66,16 @@ export const ImageAdvancedSection: React.FC<{
       <div className="slv-section-header">
         <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           <ImageIcon size={12} />
-          <span>Image Crop, Grading & Chroma Key</span>
+          <span>{t('inspector.img.title')}</span>
         </span>
         <span
           className={`slv-badge ${
             isOnline ? 'slv-badge-online' : 'slv-badge-offline'
           }`}
           data-testid="badge-image-status"
+          data-online={isOnline ? 'true' : 'false'}
         >
-          {isOnline ? 'ONLINE' : 'MEDIA OFFLINE'}
+          {isOnline ? t('common.online') : t('common.mediaOffline')}
         </span>
       </div>
       <div className="slv-section-content">
@@ -99,13 +103,13 @@ export const ImageAdvancedSection: React.FC<{
             onClick={() => useUIStore.getState().openDialog('relinkMedia')}
             data-testid="btn-inspector-relink"
           >
-            Relink Missing Source File...
+            {t('inspector.img.relink')}
           </button>
         )}
 
         {/* Corner Radius */}
         <ScrubNumberInput
-          label="Corner Radius"
+          label={t('inspector.img.cornerRadius')}
           value={evaluatedObj.cornerRadius}
           min={0}
           max={400}
@@ -128,7 +132,7 @@ export const ImageAdvancedSection: React.FC<{
               color: 'var(--text-secondary)',
             }}
           >
-            Crop Trim (%)
+            {t('inspector.img.cropTrim')}
           </span>
           <button
             className="slv-btn"
@@ -141,12 +145,12 @@ export const ImageAdvancedSection: React.FC<{
             data-testid="btn-image-reset-crop"
           >
             <RotateCcw size={10} />
-            <span>Reset</span>
+            <span>{t('common.reset')}</span>
           </button>
         </div>
         <div className="slv-grid-2">
           <ScrubNumberInput
-            label="Top"
+            label={t('inspector.img.top')}
             value={Math.round(evaluatedObj.crop.top * 1000) / 10}
             min={0}
             max={49}
@@ -165,7 +169,7 @@ export const ImageAdvancedSection: React.FC<{
             testId="scrub-image-crop-top"
           />
           <ScrubNumberInput
-            label="Bottom"
+            label={t('inspector.img.bottom')}
             value={Math.round(evaluatedObj.crop.bottom * 1000) / 10}
             min={0}
             max={49}
@@ -184,7 +188,7 @@ export const ImageAdvancedSection: React.FC<{
             testId="scrub-image-crop-bottom"
           />
           <ScrubNumberInput
-            label="Left"
+            label={t('inspector.img.left')}
             value={Math.round(evaluatedObj.crop.left * 1000) / 10}
             min={0}
             max={49}
@@ -203,7 +207,7 @@ export const ImageAdvancedSection: React.FC<{
             testId="scrub-image-crop-left"
           />
           <ScrubNumberInput
-            label="Right"
+            label={t('inspector.img.right')}
             value={Math.round(evaluatedObj.crop.right * 1000) / 10}
             min={0}
             max={49}
@@ -232,7 +236,7 @@ export const ImageAdvancedSection: React.FC<{
               color: 'var(--text-secondary)',
             }}
           >
-            Color Grading (Keyframable)
+            {t('inspector.img.gradingTitle')}
           </span>
           <button
             className="slv-btn"
@@ -251,14 +255,14 @@ export const ImageAdvancedSection: React.FC<{
             data-testid="btn-image-reset-grading"
           >
             <RotateCcw size={10} />
-            <span>Reset</span>
+            <span>{t('common.reset')}</span>
           </button>
         </div>
 
         <div className="slv-row" style={{ gap: 4 }}>
           <div style={{ flex: 1 }}>
             <ScrubNumberInput
-              label="Bright"
+              label={t('inspector.img.bright')}
               value={evaluatedObj.grading.brightness}
               min={-1}
               max={1}
@@ -275,7 +279,7 @@ export const ImageAdvancedSection: React.FC<{
           <button
             className="slv-btn slv-btn-icon"
             style={{ height: 24, minWidth: 24 }}
-            title="Keyframe Brightness at Playhead"
+            title={t('inspector.img.kfBright')}
             onClick={() =>
               addKeyframe('grading.brightness', evaluatedObj.grading.brightness)
             }
@@ -288,7 +292,7 @@ export const ImageAdvancedSection: React.FC<{
         <div className="slv-row" style={{ gap: 4 }}>
           <div style={{ flex: 1 }}>
             <ScrubNumberInput
-              label="Contrast"
+              label={t('inspector.img.contrast')}
               value={evaluatedObj.grading.contrast}
               min={0}
               max={3}
@@ -305,7 +309,7 @@ export const ImageAdvancedSection: React.FC<{
           <button
             className="slv-btn slv-btn-icon"
             style={{ height: 24, minWidth: 24 }}
-            title="Keyframe Contrast at Playhead"
+            title={t('inspector.img.kfContrast')}
             onClick={() =>
               addKeyframe('grading.contrast', evaluatedObj.grading.contrast)
             }
@@ -318,7 +322,7 @@ export const ImageAdvancedSection: React.FC<{
         <div className="slv-row" style={{ gap: 4 }}>
           <div style={{ flex: 1 }}>
             <ScrubNumberInput
-              label="Saturation"
+              label={t('inspector.img.saturation')}
               value={evaluatedObj.grading.saturation}
               min={0}
               max={3}
@@ -335,7 +339,7 @@ export const ImageAdvancedSection: React.FC<{
           <button
             className="slv-btn slv-btn-icon"
             style={{ height: 24, minWidth: 24 }}
-            title="Keyframe Saturation at Playhead"
+            title={t('inspector.img.kfSaturation')}
             onClick={() =>
               addKeyframe('grading.saturation', evaluatedObj.grading.saturation)
             }
@@ -348,7 +352,7 @@ export const ImageAdvancedSection: React.FC<{
         <div className="slv-row" style={{ gap: 4 }}>
           <div style={{ flex: 1 }}>
             <ScrubNumberInput
-              label="Hue"
+              label={t('inspector.img.hue')}
               value={evaluatedObj.grading.hue}
               min={-180}
               max={180}
@@ -366,7 +370,7 @@ export const ImageAdvancedSection: React.FC<{
           <button
             className="slv-btn slv-btn-icon"
             style={{ height: 24, minWidth: 24 }}
-            title="Keyframe Hue Shift at Playhead"
+            title={t('inspector.img.kfHue')}
             onClick={() => addKeyframe('grading.hue', evaluatedObj.grading.hue)}
             data-testid="btn-kf-image-hue"
           >
@@ -377,7 +381,7 @@ export const ImageAdvancedSection: React.FC<{
         <div className="slv-row" style={{ gap: 4 }}>
           <div style={{ flex: 1 }}>
             <ScrubNumberInput
-              label="Monochrome"
+              label={t('inspector.img.monochrome')}
               value={Math.round(evaluatedObj.grading.grayscale * 100)}
               min={0}
               max={100}
@@ -399,7 +403,7 @@ export const ImageAdvancedSection: React.FC<{
           <button
             className="slv-btn slv-btn-icon"
             style={{ height: 24, minWidth: 24 }}
-            title="Keyframe Monochrome at Playhead"
+            title={t('inspector.img.kfMonochrome')}
             onClick={() =>
               addKeyframe('grading.grayscale', evaluatedObj.grading.grayscale)
             }
@@ -421,7 +425,7 @@ export const ImageAdvancedSection: React.FC<{
           }}
         >
           <label className="slv-row" style={{ cursor: 'pointer' }}>
-            <span style={{ fontWeight: 600 }}>Chroma Key (特定色透過)</span>
+            <span style={{ fontWeight: 600 }}>{t('inspector.img.chromaKey')}</span>
             <input
               type="checkbox"
               checked={selectedObj.chromaKey.enabled}
@@ -437,7 +441,7 @@ export const ImageAdvancedSection: React.FC<{
           {selectedObj.chromaKey.enabled && (
             <>
               <div className="slv-row">
-                <span>Key Color</span>
+                <span>{t('inspector.img.keyColor')}</span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <input
                     type="color"
@@ -467,7 +471,7 @@ export const ImageAdvancedSection: React.FC<{
               <div className="slv-row" style={{ gap: 4 }}>
                 <div style={{ flex: 1 }}>
                   <ScrubNumberInput
-                    label="Tolerance"
+                    label={t('inspector.img.tolerance')}
                     value={Math.round(evaluatedObj.chromaKey.tolerance * 100)}
                     min={0}
                     max={100}
@@ -489,7 +493,7 @@ export const ImageAdvancedSection: React.FC<{
                 <button
                   className="slv-btn slv-btn-icon"
                   style={{ height: 24, minWidth: 24 }}
-                  title="Keyframe Chroma Key Tolerance"
+                  title={t('inspector.img.kfTolerance')}
                   onClick={() =>
                     addKeyframe(
                       'chromaKey.tolerance',
@@ -519,6 +523,7 @@ export const VideoAdvancedSection: React.FC<{
   asset?: AssetRecord;
   assetStatus?: AssetAvailabilityInfo;
 }> = ({ selectedObj, evaluatedObj, asset, assetStatus }) => {
+  const { t } = useI18n();
   const isOnline = Boolean(assetStatus?.online);
 
   return (
@@ -526,15 +531,16 @@ export const VideoAdvancedSection: React.FC<{
       <div className="slv-section-header">
         <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           <Film size={12} color="#f472b6" />
-          <span>Video Playback & Trim</span>
+          <span>{t('inspector.video.title')}</span>
         </span>
         <span
           className={`slv-badge ${
             isOnline ? 'slv-badge-online' : 'slv-badge-offline'
           }`}
           data-testid="badge-video-status"
+          data-online={isOnline ? 'true' : 'false'}
         >
-          {isOnline ? 'ONLINE' : 'MEDIA OFFLINE'}
+          {isOnline ? t('common.online') : t('common.mediaOffline')}
         </span>
       </div>
       <div className="slv-section-content">
@@ -560,13 +566,13 @@ export const VideoAdvancedSection: React.FC<{
             onClick={() => useUIStore.getState().openDialog('relinkMedia')}
             data-testid="btn-inspector-relink-video"
           >
-            Relink Missing Video File...
+            {t('inspector.video.relink')}
           </button>
         )}
 
         <div className="slv-grid-2">
           <ScrubNumberInput
-            label="Trim In"
+            label={t('inspector.video.trimIn')}
             value={selectedObj.trimIn}
             min={0}
             max={3600}
@@ -581,7 +587,7 @@ export const VideoAdvancedSection: React.FC<{
             testId="scrub-video-trim-in"
           />
           <ScrubNumberInput
-            label="Trim Out"
+            label={t('inspector.video.trimOut')}
             value={selectedObj.trimOut}
             min={0}
             max={3600}
@@ -597,12 +603,12 @@ export const VideoAdvancedSection: React.FC<{
           />
         </div>
         <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-          Set Trim Out to 0.00s to play until the end of the source video.
+          {t('inspector.video.trimOutHint')}
         </div>
 
         <div className="slv-grid-2">
           <ScrubNumberInput
-            label="Speed"
+            label={t('inspector.video.speed')}
             value={evaluatedObj.playbackRate}
             min={0.1}
             max={4}
@@ -617,7 +623,7 @@ export const VideoAdvancedSection: React.FC<{
             testId="scrub-video-rate"
           />
           <ScrubNumberInput
-            label="Volume"
+            label={t('inspector.video.volume')}
             value={Math.round(evaluatedObj.volume * 100)}
             min={0}
             max={100}
@@ -634,7 +640,7 @@ export const VideoAdvancedSection: React.FC<{
         </div>
 
         <label className="slv-row" style={{ cursor: 'pointer' }}>
-          <span>Loop Video Playback</span>
+          <span>{t('inspector.video.loop')}</span>
           <input
             type="checkbox"
             checked={selectedObj.loop}
@@ -648,7 +654,7 @@ export const VideoAdvancedSection: React.FC<{
         </label>
 
         <label className="slv-row" style={{ cursor: 'pointer' }}>
-          <span>Mute Video Audio</span>
+          <span>{t('inspector.video.mute')}</span>
           <input
             type="checkbox"
             checked={selectedObj.muted}
@@ -662,7 +668,7 @@ export const VideoAdvancedSection: React.FC<{
         </label>
 
         <ScrubNumberInput
-          label="Corner Radius"
+          label={t('inspector.img.cornerRadius')}
           value={evaluatedObj.cornerRadius}
           min={0}
           max={400}
@@ -691,6 +697,7 @@ export const Model3DAdvancedSection: React.FC<{
   assetStatus?: AssetAvailabilityInfo;
   currentTime: number;
 }> = ({ selectedObj, evaluatedObj, asset, assetStatus, currentTime }) => {
+  const { t } = useI18n();
   const isOnline = Boolean(assetStatus?.online);
 
   const addKeyframe = (property: string, value: number | string): void => {
@@ -704,11 +711,12 @@ export const Model3DAdvancedSection: React.FC<{
       );
     if (cid) {
       useUIStore.getState().setExpandedClipId(cid);
-      useUIStore
-        .getState()
-        .setStatusMessage(
-          `Keyframed ${property} at ${currentTime.toFixed(2)}s`,
-        );
+      useUIStore.getState().setStatusMessage(
+        t('status.propertyKeyframed', {
+          property,
+          time: currentTime.toFixed(2),
+        }),
+      );
     }
   };
 
@@ -717,15 +725,16 @@ export const Model3DAdvancedSection: React.FC<{
       <div className="slv-section-header">
         <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           <Box size={12} color="#2dd4bf" />
-          <span>3D Model (.glb / .gltf) & Lighting</span>
+          <span>{t('inspector.m3d.title')}</span>
         </span>
         <span
           className={`slv-badge ${
             isOnline ? 'slv-badge-online' : 'slv-badge-offline'
           }`}
           data-testid="badge-model3d-status"
+          data-online={isOnline ? 'true' : 'false'}
         >
-          {isOnline ? 'ONLINE' : 'MEDIA OFFLINE'}
+          {isOnline ? t('common.online') : t('common.mediaOffline')}
         </span>
       </div>
       <div className="slv-section-content">
@@ -750,7 +759,7 @@ export const Model3DAdvancedSection: React.FC<{
             onClick={() => useUIStore.getState().openDialog('relinkMedia')}
             data-testid="btn-inspector-relink-model3d"
           >
-            Relink Missing 3D Model...
+            {t('inspector.m3d.relink')}
           </button>
         )}
 
@@ -766,7 +775,7 @@ export const Model3DAdvancedSection: React.FC<{
             }}
           >
             <Sun size={11} />
-            <span>Ambient Light</span>
+            <span>{t('inspector.m3d.ambientLight')}</span>
           </span>
           <button
             className="slv-btn"
@@ -784,7 +793,7 @@ export const Model3DAdvancedSection: React.FC<{
             data-testid="btn-model3d-reset-lighting"
           >
             <RotateCcw size={10} />
-            <span>Reset</span>
+            <span>{t('common.reset')}</span>
           </button>
         </div>
 
@@ -805,7 +814,7 @@ export const Model3DAdvancedSection: React.FC<{
           />
           <div style={{ flex: 1 }}>
             <ScrubNumberInput
-              label="Ambient"
+              label={t('inspector.m3d.ambient')}
               value={evaluatedObj.lighting.ambientIntensity}
               min={0}
               max={5}
@@ -826,7 +835,7 @@ export const Model3DAdvancedSection: React.FC<{
           <button
             className="slv-btn slv-btn-icon"
             style={{ height: 24, minWidth: 24 }}
-            title="Keyframe Ambient Intensity"
+            title={t('inspector.m3d.kfAmbient')}
             onClick={() =>
               addKeyframe(
                 'lighting.ambientIntensity',
@@ -846,7 +855,7 @@ export const Model3DAdvancedSection: React.FC<{
             color: 'var(--text-secondary)',
           }}
         >
-          Directional Key Light (Keyframable)
+          {t('inspector.m3d.dirLight')}
         </div>
 
         <div className="slv-row" style={{ gap: 4 }}>
@@ -866,7 +875,7 @@ export const Model3DAdvancedSection: React.FC<{
           />
           <div style={{ flex: 1 }}>
             <ScrubNumberInput
-              label="Dir Int"
+              label={t('inspector.m3d.dirInt')}
               value={evaluatedObj.lighting.directionalIntensity}
               min={0}
               max={5}
@@ -887,7 +896,7 @@ export const Model3DAdvancedSection: React.FC<{
           <button
             className="slv-btn slv-btn-icon"
             style={{ height: 24, minWidth: 24 }}
-            title="Keyframe Directional Intensity"
+            title={t('inspector.m3d.kfDirInt')}
             onClick={() =>
               addKeyframe(
                 'lighting.directionalIntensity',
@@ -903,7 +912,7 @@ export const Model3DAdvancedSection: React.FC<{
         <div className="slv-row" style={{ gap: 4 }}>
           <div style={{ flex: 1 }}>
             <ScrubNumberInput
-              label="Azimuth"
+              label={t('inspector.m3d.azimuth')}
               value={evaluatedObj.lighting.lightAzimuth}
               min={-360}
               max={360}
@@ -921,7 +930,7 @@ export const Model3DAdvancedSection: React.FC<{
           <button
             className="slv-btn slv-btn-icon"
             style={{ height: 24, minWidth: 24 }}
-            title="Keyframe Light Azimuth"
+            title={t('inspector.m3d.kfAzimuth')}
             onClick={() =>
               addKeyframe(
                 'lighting.lightAzimuth',
@@ -937,7 +946,7 @@ export const Model3DAdvancedSection: React.FC<{
         <div className="slv-row" style={{ gap: 4 }}>
           <div style={{ flex: 1 }}>
             <ScrubNumberInput
-              label="Elevation"
+              label={t('inspector.m3d.elevation')}
               value={evaluatedObj.lighting.lightElevation}
               min={-90}
               max={90}
@@ -959,7 +968,7 @@ export const Model3DAdvancedSection: React.FC<{
           <button
             className="slv-btn slv-btn-icon"
             style={{ height: 24, minWidth: 24 }}
-            title="Keyframe Light Elevation"
+            title={t('inspector.m3d.kfElevation')}
             onClick={() =>
               addKeyframe(
                 'lighting.lightElevation',
@@ -987,6 +996,7 @@ export const ScriptEffectsInspectorSection: React.FC<{
   scriptErrors: Record<string, string>;
   currentTime: number;
 }> = ({ selectedObj, evaluatedObj, scripts, scriptErrors, currentTime }) => {
+  const { t } = useI18n();
   const [selectedChoice, setSelectedChoice] = useState<string>(
     scripts[0]?.id
       ? `project:${scripts[0].id}`
@@ -1017,7 +1027,9 @@ export const ScriptEffectsInspectorSection: React.FC<{
     store.applyScriptToObjects([selectedObj.id], scriptId);
     useUIStore
       .getState()
-      .setStatusMessage(`Applied script effect to ${selectedObj.name}`);
+      .setStatusMessage(
+        t('status.scriptEffectApplied', { name: selectedObj.name }),
+      );
   };
 
   const renderParamControl = (
@@ -1038,11 +1050,12 @@ export const ScriptEffectsInspectorSection: React.FC<{
         );
       if (cid) {
         useUIStore.getState().setExpandedClipId(cid);
-        useUIStore
-          .getState()
-          .setStatusMessage(
-            `Keyframed script param "${paramDef.label}" at ${currentTime.toFixed(2)}s`,
-          );
+        useUIStore.getState().setStatusMessage(
+          t('status.scriptParamKeyframed', {
+            label: paramDef.label,
+            time: currentTime.toFixed(2),
+          }),
+        );
       }
     };
 
@@ -1068,7 +1081,7 @@ export const ScriptEffectsInspectorSection: React.FC<{
             <button
               className="slv-btn slv-btn-icon"
               style={{ height: 20, minWidth: 20, padding: 0 }}
-              title={`Keyframe ${paramDef.label}`}
+              title={t('inspector.script.kfParam', { label: paramDef.label })}
               onClick={onKeyframe}
               data-testid={`btn-kf-script-${effectId}-${paramDef.key}`}
             >
@@ -1162,7 +1175,7 @@ export const ScriptEffectsInspectorSection: React.FC<{
           <button
             className="slv-btn slv-btn-icon"
             style={{ height: 24, minWidth: 24 }}
-            title={`Keyframe ${paramDef.label}`}
+            title={t('inspector.script.kfParam', { label: paramDef.label })}
             onClick={onKeyframe}
             data-testid={`btn-kf-script-${effectId}-${paramDef.key}`}
           >
@@ -1243,7 +1256,7 @@ export const ScriptEffectsInspectorSection: React.FC<{
             <button
               className="slv-btn slv-btn-icon"
               style={{ height: 22, minWidth: 22, padding: 0 }}
-              title={`Keyframe ${paramDef.label}`}
+              title={t('inspector.script.kfParam', { label: paramDef.label })}
               onClick={onKeyframe}
               data-testid={`btn-kf-script-${effectId}-${paramDef.key}`}
             >
@@ -1294,7 +1307,11 @@ export const ScriptEffectsInspectorSection: React.FC<{
       <div className="slv-section-header">
         <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           <FileCode2 size={12} color="#a78bfa" />
-          <span>Script Effects ({selectedObj.scriptEffects.length})</span>
+          <span>
+            {t('inspector.script.title', {
+              count: selectedObj.scriptEffects.length,
+            })}
+          </span>
         </span>
         <span className="slv-badge slv-badge-glass">LVL 2</span>
       </div>
@@ -1308,18 +1325,18 @@ export const ScriptEffectsInspectorSection: React.FC<{
             data-testid="select-add-script-effect"
           >
             {scripts.length > 0 && (
-              <optgroup label="Loaded Project Scripts">
+              <optgroup label={t('inspector.script.loadedGroup')}>
                 {scripts.map((s) => (
                   <option key={s.id} value={`project:${s.id}`}>
                     {s.name}
                     {isScriptCompatibleWithObject(s, selectedObj.type)
                       ? ''
-                      : ' (target mismatch)'}
+                      : t('inspector.script.targetMismatch')}
                   </option>
                 ))}
               </optgroup>
             )}
-            <optgroup label="Standard Sample Scripts">
+            <optgroup label={t('inspector.script.sampleGroup')}>
               {BUILTIN_SAMPLE_SCRIPTS.map((s) => (
                 <option key={s.id} value={`sample:${s.id}`}>
                   ★ {s.registration.name}
@@ -1334,14 +1351,13 @@ export const ScriptEffectsInspectorSection: React.FC<{
             data-testid="btn-add-script-effect"
           >
             <Plus size={12} />
-            <span>Add</span>
+            <span>{t('common.add')}</span>
           </button>
         </div>
 
         {selectedObj.scriptEffects.length === 0 ? (
           <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-            Attach an external @slivie-script to generate custom animated
-            parameter controls automatically.
+            {t('inspector.script.emptyHint')}
           </div>
         ) : (
           selectedObj.scriptEffects.map((eff) => {
@@ -1402,7 +1418,7 @@ export const ScriptEffectsInspectorSection: React.FC<{
                   <button
                     className="slv-btn slv-btn-icon"
                     style={{ height: 20, minWidth: 20, padding: 0 }}
-                    title="Reset Script Parameters to Defaults"
+                    title={t('inspector.script.resetTitle')}
                     onClick={() =>
                       useProjectStore
                         .getState()
@@ -1415,7 +1431,7 @@ export const ScriptEffectsInspectorSection: React.FC<{
                   <button
                     className="slv-btn slv-btn-icon"
                     style={{ height: 20, minWidth: 20, padding: 0 }}
-                    title="Remove Script Effect"
+                    title={t('inspector.script.removeTitle')}
                     onClick={() =>
                       useProjectStore
                         .getState()
@@ -1438,14 +1454,14 @@ export const ScriptEffectsInspectorSection: React.FC<{
                     }}
                     data-testid={`badge-script-error-${eff.id}`}
                   >
-                    Script Error: {errMsg}
+                    {t('inspector.script.error', { error: errMsg })}
                   </div>
                 )}
 
                 {scriptDef ? (
                   scriptDef.params.length === 0 ? (
                     <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                      No @param controls declared.
+                      {t('inspector.script.noParams')}
                     </div>
                   ) : (
                     scriptDef.params.map((pDef) =>
@@ -1458,7 +1474,7 @@ export const ScriptEffectsInspectorSection: React.FC<{
                   )
                 ) : (
                   <div style={{ fontSize: 10.5, color: 'var(--warning)' }}>
-                    Missing script definition ({eff.scriptId}).
+                    {t('inspector.script.missingDef', { id: eff.scriptId })}
                   </div>
                 )}
               </div>

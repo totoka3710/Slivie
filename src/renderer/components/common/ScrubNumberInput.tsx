@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { useProjectStore } from '@renderer/store/projectStore';
+import { useI18n } from '@renderer/i18n';
 
 export interface ScrubNumberInputProps {
   label: string;
@@ -33,6 +34,7 @@ export const ScrubNumberInput: React.FC<ScrubNumberInputProps> = ({
   disabled = false,
   testId,
 }) => {
+  const { t } = useI18n();
   const [editing, setEditing] = useState(false);
   const [draftText, setDraftText] = useState('');
   const [scrubbing, setScrubbing] = useState(false);
@@ -116,7 +118,7 @@ export const ScrubNumberInput: React.FC<ScrubNumberInputProps> = ({
       <span
         className="slv-scrub-label"
         onPointerDown={handlePointerDown}
-        title="Drag left/right to scrub (Shift: fast, Alt: fine)"
+        title={t('scrub.tooltip')}
       >
         {label}
       </span>

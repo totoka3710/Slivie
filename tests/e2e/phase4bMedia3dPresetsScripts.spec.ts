@@ -86,7 +86,8 @@ test.describe('Phase 4B Electron App: Image Crop/Grading/ChromaKey, Video WebGL2
     );
     expect(createdIds).toHaveLength(1);
     await expect(mainWin.getByTestId('section-image-advanced')).toBeVisible();
-    await expect(mainWin.getByTestId('badge-image-status')).toHaveText('ONLINE');
+    await expect(mainWin.getByTestId('badge-image-status')).toHaveAttribute('data-online', 'true');
+    await expect(mainWin.getByTestId('badge-image-status')).toHaveText('オンライン');
 
     // Size 600x300 centered at (960, 540) -> spans X [660..1260], Y [390..690]
     await setScrubInput(mainWin, 'scrub-transform-w', '600');
@@ -254,7 +255,8 @@ test.describe('Phase 4B Electron App: Image Crop/Grading/ChromaKey, Video WebGL2
     );
     expect(createdIds).toHaveLength(1);
     await expect(mainWin.getByTestId('section-video-advanced')).toBeVisible();
-    await expect(mainWin.getByTestId('badge-video-status')).toHaveText('ONLINE');
+    await expect(mainWin.getByTestId('badge-video-status')).toHaveAttribute('data-online', 'true');
+    await expect(mainWin.getByTestId('badge-video-status')).toHaveText('オンライン');
 
     // Center video at 640x360
     await setScrubInput(mainWin, 'scrub-transform-w', '640');
@@ -324,7 +326,8 @@ test.describe('Phase 4B Electron App: Image Crop/Grading/ChromaKey, Video WebGL2
     );
     expect(createdIds).toHaveLength(1);
     await expect(mainWin.getByTestId('section-model3d-advanced')).toBeVisible();
-    await expect(mainWin.getByTestId('badge-model3d-status')).toHaveText('ONLINE');
+    await expect(mainWin.getByTestId('badge-model3d-status')).toHaveAttribute('data-online', 'true');
+    await expect(mainWin.getByTestId('badge-model3d-status')).toHaveText('オンライン');
 
     // Wait for GLTFLoader async parse & WebGL2 VAO upload
     await expect

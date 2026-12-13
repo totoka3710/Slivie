@@ -29,6 +29,7 @@ import {
   CameraClip,
   CameraNode,
   FillSpec,
+  SceneObject,
   ShapePrimitive,
 } from '@shared/schema/project';
 import {
@@ -48,6 +49,24 @@ import {
   ScriptEffectsInspectorSection,
   VideoAdvancedSection,
 } from './Phase4BInspectorSections';
+import {
+  TranslationKey,
+  translateAnimGroup,
+  translateAnimProp,
+  useI18n,
+} from '@renderer/i18n';
+
+const OBJECT_TYPE_KEY: Record<SceneObject['type'], TranslationKey> = {
+  shape: 'inspector.objType.shape',
+  container: 'inspector.objType.container',
+  image: 'inspector.objType.image',
+  video: 'inspector.objType.video',
+  model3d: 'inspector.objType.model3d',
+  text: 'inspector.objType.text',
+  math: 'inspector.objType.math',
+  code: 'inspector.objType.code',
+  chart: 'inspector.objType.chart',
+};
 
 export interface InspectorPaneProps {
   isFloatingWindow?: boolean;
@@ -56,6 +75,7 @@ export interface InspectorPaneProps {
 export const InspectorPane: React.FC<InspectorPaneProps> = ({
   isFloatingWindow = false,
 }) => {
+  const { locale, t } = useI18n();
   const project = useProjectStore((s) => s.project);
   const assetStatuses = useProjectStore((s) => s.assetStatuses);
   const userPresets = useProjectStore((s) => s.userPresets);
@@ -198,12 +218,16 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
         <div className="slv-section-header">
           <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
             <Video size={12} />
-            <span>{embeddedInClip ? 'Camera 3D Pose & Lens' : '3D Camera'}</span>
+            <span>
+              {embeddedInClip
+                ? t('inspector.cam.embeddedTitle')
+                : t('inspector.cam.title')}
+            </span>
           </span>
           <span className="slv-badge slv-badge-glass">
             {evaluatedScene.cameraEvaluation.activeCameraId === cam.id
-              ? 'ACTIVE'
-              : 'CAMERA'}
+              ? t('inspector.cam.activeBadge')
+              : t('inspector.cam.badge')}
           </span>
         </div>
         <div className="slv-section-content">
@@ -225,7 +249,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
               color: 'var(--text-secondary)',
             }}
           >
-            Position (3D World)
+            {t('inspector.cam.position')}
           </div>
           <div className="slv-grid-3">
             <ScrubNumberInput
@@ -264,7 +288,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
               color: 'var(--text-secondary)',
             }}
           >
-            Rotation (Pitch / Yaw / Roll)
+            {t('inspector.cam.rotation')}
           </div>
           <div className="slv-grid-3">
             <ScrubNumberInput
@@ -306,7 +330,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
               color: 'var(--text-secondary)',
             }}
           >
-            Lens & Frustum
+            {t('inspector.cam.lens')}
           </div>
           <div className="slv-grid-3">
             <ScrubNumberInput
@@ -323,7 +347,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
               testId="scrub-cam-fov"
             />
             <ScrubNumberInput
-              label="Near"
+              label={t('inspector.cam.near')}
               value={cam.near}
               min={1}
               max={5000}
@@ -335,7 +359,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
               testId="scrub-cam-near"
             />
             <ScrubNumberInput
-              label="Far"
+              label={t('inspector.cam.far')}
               value={cam.far}
               min={100}
               max={100000}
@@ -355,7 +379,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
               color: 'var(--text-secondary)',
             }}
           >
-            Quick Camera Presets
+            {t('inspector.cam.quickPresets')}
           </div>
           <div className="slv-grid-2">
             <button
@@ -374,7 +398,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
               }
               data-testid="btn-cam-preset-front"
             >
-              Front (2D Match)
+              {t('inspector.cam.presetFront')}
             </button>
             <button
               className="slv-btn"
@@ -392,7 +416,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
               }
               data-testid="btn-cam-preset-rear"
             >
-              Rear (Backface)
+              {t('inspector.cam.presetRear')}
             </button>
             <button
               className="slv-btn"
@@ -409,7 +433,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
               }
               data-testid="btn-cam-preset-angle"
             >
-              3/4 Angle
+              {t('inspector.cam.presetAngle')}
             </button>
             <button
               className="slv-btn"
@@ -421,7 +445,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
               }
               data-testid="btn-cam-preset-zoom"
             >
-              Close Zoom
+              {t('inspector.cam.presetZoom')}
             </button>
           </div>
 
@@ -439,7 +463,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                 data-testid="btn-cam-add-clip"
               >
                 <Plus size={12} />
-                <span>Add Clip at Playhead</span>
+                <span>{t('inspector.cam.addClipPlayhead')}</span>
               </button>
               <button
                 className="slv-btn slv-btn-danger"
@@ -449,7 +473,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     useUIStore.getState().selectCamera(null);
                   }
                 }}
-                title="Delete Camera"
+                title={t('inspector.cam.deleteTitle')}
                 data-testid="btn-delete-camera"
               >
                 <Trash2 size={12} />
@@ -477,7 +501,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
     >
       <PaneHeader
         paneId="inspector"
-        title="Inspector"
+        title={t('inspector.title')}
         isFloatingWindow={isFloatingWindow}
         onCollapse={
           isFloatingWindow
@@ -494,14 +518,16 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
             onClick={() => useUIStore.getState().setInspectorFocus('object')}
             data-testid="tab-inspector-object"
           >
-            Object: {selectedObj.name}
+            {t('inspector.tab.object', { name: selectedObj.name })}
           </button>
           <button
             className={`slv-tab ${showClipPanel ? 'active' : ''}`}
             onClick={() => useUIStore.getState().setInspectorFocus('clip')}
             data-testid="tab-inspector-clip"
           >
-            Clip ({selectedClip.kind.toUpperCase()})
+            {t('inspector.tab.clip', {
+              kind: t(`inspector.clipKind.${selectedClip.kind}`),
+            })}
           </button>
         </div>
       )}
@@ -519,7 +545,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
           <>
             <div className="slv-section" data-testid="inspector-action-point">
               <div className="slv-section-header">
-                <span>Action Point</span>
+                <span>{t('inspector.ap.title')}</span>
                 <span className="slv-badge slv-badge-glass">AP</span>
               </div>
               <div className="slv-section-content">
@@ -527,7 +553,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                   <div
                     style={{ marginBottom: 3, color: 'var(--text-secondary)' }}
                   >
-                    Label
+                    {t('inspector.ap.label')}
                   </div>
                   <input
                     className="slv-input"
@@ -543,17 +569,17 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                   />
                 </div>
                 <ScrubNumberInput
-                  label="Time"
+                  label={t('inspector.ap.time')}
                   value={selectedAp.time}
                   min={0}
                   max={project.settings.duration}
                   step={0.05}
                   decimals={2}
                   unit="s"
-                  onChange={(t, tx) =>
+                  onChange={(timeVal, tx) =>
                     useProjectStore
                       .getState()
-                      .updateActionPoint(selectedAp.id, { time: t }, tx)
+                      .updateActionPoint(selectedAp.id, { time: timeVal }, tx)
                   }
                   testId="scrub-ap-time"
                 />
@@ -569,7 +595,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     data-testid="btn-ap-jump-playhead"
                   >
                     <Diamond size={11} />
-                    <span>Snap Playhead Here</span>
+                    <span>{t('inspector.ap.snapPlayhead')}</span>
                   </button>
                   <button
                     className="slv-btn slv-btn-danger"
@@ -625,7 +651,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     }}
                     data-testid="checkbox-ap-loop-enabled"
                   />
-                  <span>Timeline Loop Region (方式②)</span>
+                  <span>{t('inspector.ap.loopRegionTitle')}</span>
                 </label>
               </div>
 
@@ -633,7 +659,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                 <div className="slv-section-content">
                   <div className="slv-grid-2">
                     <ScrubNumberInput
-                      label="Loop In"
+                      label={t('inspector.ap.loopIn')}
                       value={selectedAp.loopRegion.startTime}
                       min={0}
                       max={Math.max(0, selectedAp.loopRegion.endTime - 0.1)}
@@ -658,7 +684,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                       testId="scrub-ap-loop-start"
                     />
                     <ScrubNumberInput
-                      label="Loop Out"
+                      label={t('inspector.ap.loopOut')}
                       value={selectedAp.loopRegion.endTime}
                       min={selectedAp.loopRegion.startTime + 0.1}
                       max={project.settings.duration}
@@ -692,7 +718,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                         color: 'var(--text-secondary)',
                       }}
                     >
-                      Release Behavior on Action
+                      {t('inspector.ap.releaseBehavior')}
                     </div>
                     <select
                       className="slv-select"
@@ -714,10 +740,10 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                       data-testid="select-ap-release-mode"
                     >
                       <option value="immediateDynamic">
-                        Immediate Dynamic Zero-Warp (即時動的補間遷移)
+                        {t('inspector.ap.releaseImmediate')}
                       </option>
                       <option value="completeCycle">
-                        Complete Loop Cycle First (サイクル完了後遷移)
+                        {t('inspector.ap.releaseCycle')}
                       </option>
                     </select>
                   </div>
@@ -728,12 +754,12 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
             {/* Video Export Hold & Audio Speed Policy */}
             <div className="slv-section">
               <div className="slv-section-header">
-                <span>Export & Audio Policy</span>
+                <span>{t('inspector.ap.exportAudioPolicy')}</span>
               </div>
               <div className="slv-section-content">
                 <div className="slv-grid-2">
                   <ScrubNumberInput
-                    label="Hold"
+                    label={t('inspector.ap.hold')}
                     value={selectedAp.exportHoldSeconds}
                     min={0}
                     max={60}
@@ -752,7 +778,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     testId="scrub-ap-export-hold"
                   />
                   <ScrubNumberInput
-                    label="Cycles"
+                    label={t('inspector.ap.cycles')}
                     value={selectedAp.exportLoopCycles}
                     min={1}
                     max={20}
@@ -771,7 +797,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                   />
                 </div>
                 <label className="slv-row" style={{ cursor: 'pointer' }}>
-                  <span>Fast-Forward Audio</span>
+                  <span>{t('inspector.ap.ffAudio')}</span>
                   <input
                     type="checkbox"
                     checked={selectedAp.audioPolicy?.fastForwardAudio ?? true}
@@ -789,7 +815,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                   />
                 </label>
                 <label className="slv-row" style={{ cursor: 'pointer' }}>
-                  <span>Reverse Audio</span>
+                  <span>{t('inspector.ap.revAudio')}</span>
                   <input
                     type="checkbox"
                     checked={selectedAp.audioPolicy?.reverseAudio ?? false}
@@ -824,7 +850,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                   data-testid="inspector-animation-clip"
                 >
                   <div className="slv-section-header">
-                    <span>Animation Clip</span>
+                    <span>{t('inspector.anim.title')}</span>
                     <span className="slv-badge slv-badge-glass">
                       {selectedClip.interpolationMode.toUpperCase()}
                     </span>
@@ -844,7 +870,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     />
 
                     <div className="slv-row">
-                      <span>Track</span>
+                      <span>{t('inspector.anim.track')}</span>
                       <select
                         className="slv-select"
                         style={{ maxWidth: 165 }}
@@ -858,9 +884,9 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                         }
                         data-testid="select-anim-clip-track"
                       >
-                        {nonGroupTracks.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name}
+                        {nonGroupTracks.map((tr) => (
+                          <option key={tr.id} value={tr.id}>
+                            {tr.name}
                           </option>
                         ))}
                       </select>
@@ -868,7 +894,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
 
                     <div className="slv-grid-2">
                       <ScrubNumberInput
-                        label="Start"
+                        label={t('inspector.anim.start')}
                         value={selectedClip.startTime}
                         min={0}
                         max={project.settings.duration}
@@ -887,7 +913,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                         testId="scrub-anim-start"
                       />
                       <ScrubNumberInput
-                        label="Dur"
+                        label={t('inspector.anim.dur')}
                         value={selectedClip.duration}
                         min={0.05}
                         max={project.settings.duration}
@@ -908,7 +934,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     </div>
 
                     <div className="slv-row">
-                      <span>Mode (SPEC §5.4)</span>
+                      <span>{t('inspector.anim.mode')}</span>
                       <select
                         className="slv-select"
                         value={selectedClip.interpolationMode}
@@ -921,15 +947,15 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                         }
                         data-testid="select-anim-mode"
                       >
-                        <option value="to">Absolute Target (To)</option>
-                        <option value="by">Relative Offset / Wave (By)</option>
+                        <option value="to">{t('inspector.anim.modeTo')}</option>
+                        <option value="by">{t('inspector.anim.modeBy')}</option>
                       </select>
                     </div>
 
                     {selectedClip.interpolationMode === 'by' && (
                       <>
                         <div className="slv-row">
-                          <span>By Operation</span>
+                          <span>{t('inspector.anim.byOp')}</span>
                           <select
                             className="slv-select"
                             value={selectedClip.byOperation ?? 'add'}
@@ -944,15 +970,17 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                             }
                             data-testid="select-anim-by-op"
                           >
-                            <option value="add">Additive (+ Offset)</option>
+                            <option value="add">
+                              {t('inspector.anim.byAdd')}
+                            </option>
                             <option value="multiply">
-                              Multiplicative (× Scale)
+                              {t('inspector.anim.byMultiply')}
                             </option>
                           </select>
                         </div>
 
                         <label className="slv-row" style={{ cursor: 'pointer' }}>
-                          <span>Periodic Wave Loop</span>
+                          <span>{t('inspector.anim.periodicWave')}</span>
                           <input
                             type="checkbox"
                             checked={Boolean(selectedClip.byWave?.enabled)}
@@ -996,13 +1024,21 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                               }
                               data-testid="select-anim-waveform"
                             >
-                              <option value="sine">Sine Wave</option>
-                              <option value="cosine">Cosine Wave</option>
-                              <option value="triangle">Triangle Wave</option>
-                              <option value="sawtooth">Sawtooth Wave</option>
+                              <option value="sine">
+                                {t('inspector.anim.waveSine')}
+                              </option>
+                              <option value="cosine">
+                                {t('inspector.anim.waveCosine')}
+                              </option>
+                              <option value="triangle">
+                                {t('inspector.anim.waveTriangle')}
+                              </option>
+                              <option value="sawtooth">
+                                {t('inspector.anim.waveSawtooth')}
+                              </option>
                             </select>
                             <ScrubNumberInput
-                              label="Freq"
+                              label={t('inspector.anim.freq')}
                               value={selectedClip.byWave.frequencyHz}
                               min={0.05}
                               max={20}
@@ -1035,7 +1071,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
 
                     {/* Method ① Individual Clip AP Waiting Loop (SPEC.md §5.5 方式①) */}
                     <label className="slv-row" style={{ cursor: 'pointer' }}>
-                      <span>Repeat Until Next AP (方式①)</span>
+                      <span>{t('inspector.anim.loopUntilAp')}</span>
                       <input
                         type="checkbox"
                         checked={selectedClip.loopUntilNextAP}
@@ -1062,11 +1098,11 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                         data-testid="btn-inspector-expand-drawer"
                       >
                         <Sliders size={12} />
-                        <span>Graph Drawer</span>
+                        <span>{t('inspector.anim.graphDrawer')}</span>
                       </button>
                       <button
                         className="slv-btn"
-                        title="Save Animation Clip as Reusable Preset"
+                        title={t('inspector.anim.savePresetTitle')}
                         onClick={() => {
                           const prs = useProjectStore
                             .getState()
@@ -1077,17 +1113,17 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                           useUIStore
                             .getState()
                             .setStatusMessage(
-                              `Saved animation preset "${prs.name}"`,
+                              t('status.animPresetSaved', { name: prs.name }),
                             );
                         }}
                         data-testid="btn-anim-save-preset"
                       >
                         <Sparkles size={11} />
-                        <span>Preset</span>
+                        <span>{t('inspector.anim.preset')}</span>
                       </button>
                       <button
                         className="slv-btn slv-btn-icon"
-                        title="Export Animation Clip Configuration as JSON"
+                        title={t('inspector.anim.exportJsonTitle')}
                         onClick={() => {
                           if (!window.slivieApi) return;
                           const preset = createCustomAnimationPreset(
@@ -1107,7 +1143,9 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                                 useUIStore
                                   .getState()
                                   .setStatusMessage(
-                                    `Exported animation preset JSON: ${res.filePath}`,
+                                    t('status.animPresetExported', {
+                                      path: res.filePath,
+                                    }),
                                   );
                               }
                             });
@@ -1118,6 +1156,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                       </button>
                       <button
                         className="slv-btn slv-btn-danger"
+                        title={t('common.delete')}
                         onClick={() => {
                           useProjectStore
                             .getState()
@@ -1136,12 +1175,14 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                 <div className="slv-section" data-testid="section-anim-targets">
                   <div className="slv-section-header">
                     <span>
-                      Targets ({selectedClip.targetObjectIds.length}) & Stagger
+                      {t('inspector.anim.targetsTitle', {
+                        count: selectedClip.targetObjectIds.length,
+                      })}
                     </span>
                   </div>
                   <div className="slv-section-content">
                     <ScrubNumberInput
-                      label="Stagger Delay"
+                      label={t('inspector.anim.staggerDelay')}
                       value={selectedClip.staggerSeconds}
                       min={0}
                       max={10}
@@ -1173,7 +1214,9 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                         }
                         data-testid="btn-anim-bind-selected"
                       >
-                        Bind Selected Canvas Objects ({selectedObjectIds.length})
+                        {t('inspector.anim.bindSelected', {
+                          count: selectedObjectIds.length,
+                        })}
                       </button>
                     )}
 
@@ -1259,7 +1302,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                 {/* Channels & Bezier Easing Quick Inspector */}
                 <div className="slv-section">
                   <div className="slv-section-header">
-                    <span>Property Channels & Easing</span>
+                    <span>{t('inspector.anim.channelsTitle')}</span>
                   </div>
                   <div className="slv-section-content">
                     <div className="slv-row">
@@ -1272,7 +1315,8 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                       >
                         {ANIMATABLE_PROPERTIES.map((p) => (
                           <option key={p.path} value={p.path}>
-                            {p.group}: {p.label}
+                            {translateAnimGroup(locale, p.group)}:{' '}
+                            {translateAnimProp(locale, p.path, p.label)}
                           </option>
                         ))}
                         {(() => {
@@ -1297,7 +1341,10 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                                 const propPath = `scriptEffects.${eff.id}.params.${p.key}`;
                                 items.push(
                                   <option key={propPath} value={propPath}>
-                                    Script ({scr.name}): {p.label}
+                                    {t('inspector.anim.scriptPrefix', {
+                                      name: scr.name,
+                                      label: p.label,
+                                    })}
                                   </option>,
                                 );
                               }
@@ -1320,7 +1367,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                         data-testid="btn-inspector-add-channel"
                       >
                         <Plus size={12} />
-                        <span>Add</span>
+                        <span>{t('common.add')}</span>
                       </button>
                     </div>
 
@@ -1342,7 +1389,15 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                           }}
                         >
                           <div className="slv-row">
-                            <strong>{meta?.label ?? ch.property}</strong>
+                            <strong>
+                              {meta
+                                ? translateAnimProp(
+                                    locale,
+                                    meta.path,
+                                    meta.label,
+                                  )
+                                : ch.property}
+                            </strong>
                             <button
                               className="slv-btn slv-btn-icon"
                               style={{ height: 20, minWidth: 20 }}
@@ -1369,7 +1424,9 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                                 }}
                               >
                                 ◆ {Math.round(kf.offset * 100)}%
-                                {kIdx === 0 && kf.fromCurrent ? ' (Cur)' : ''}
+                                {kIdx === 0 && kf.fromCurrent
+                                  ? t('inspector.anim.curSuffix')
+                                  : ''}
                               </span>
                               {typeof kf.value === 'string' &&
                               kf.value.startsWith('#') ? (
@@ -1391,7 +1448,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                               ) : (
                                 <div style={{ flex: 1 }}>
                                   <ScrubNumberInput
-                                    label="Val"
+                                    label={t('inspector.anim.val')}
                                     value={Number(kf.value) || 0}
                                     step={meta?.step ?? 1}
                                     decimals={2}
@@ -1442,7 +1499,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
             {selectedClip.kind === 'audio' && (
               <div className="slv-section" data-testid="inspector-audio-clip">
                 <div className="slv-section-header">
-                  <span>Audio Clip</span>
+                  <span>{t('inspector.audio.title')}</span>
                   <span
                     className={`slv-badge ${
                       assetStatuses[selectedClip.assetId]?.online
@@ -1451,8 +1508,8 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     }`}
                   >
                     {assetStatuses[selectedClip.assetId]?.online
-                      ? 'ONLINE'
-                      : 'MEDIA OFFLINE'}
+                      ? t('common.online')
+                      : t('common.mediaOffline')}
                   </span>
                 </div>
                 <div className="slv-section-content">
@@ -1463,7 +1520,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                         style={{ verticalAlign: 'middle', marginRight: 4 }}
                       />
                       {project.assets[selectedClip.assetId]?.name ??
-                        'Audio Asset'}
+                        t('inspector.audio.fallbackName')}
                     </strong>
                   </div>
 
@@ -1474,12 +1531,12 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                         useUIStore.getState().openDialog('relinkMedia')
                       }
                     >
-                      Relink Missing Audio File...
+                      {t('inspector.audio.relinkBtn')}
                     </button>
                   )}
 
                   <div className="slv-row">
-                    <span>Track</span>
+                    <span>{t('inspector.anim.track')}</span>
                     <select
                       className="slv-select"
                       style={{ maxWidth: 165 }}
@@ -1493,9 +1550,9 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                       }
                       data-testid="select-audio-clip-track"
                     >
-                      {nonGroupTracks.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name}
+                      {nonGroupTracks.map((tr) => (
+                        <option key={tr.id} value={tr.id}>
+                          {tr.name}
                         </option>
                       ))}
                     </select>
@@ -1503,7 +1560,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
 
                   <div className="slv-grid-2">
                     <ScrubNumberInput
-                      label="Start"
+                      label={t('inspector.anim.start')}
                       value={selectedClip.startTime}
                       min={0}
                       max={project.settings.duration}
@@ -1518,7 +1575,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                       testId="scrub-audio-start"
                     />
                     <ScrubNumberInput
-                      label="Dur"
+                      label={t('inspector.anim.dur')}
                       value={selectedClip.duration}
                       min={0.05}
                       max={project.settings.duration}
@@ -1535,7 +1592,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                   </div>
 
                   <ScrubNumberInput
-                    label="Trim In"
+                    label={t('inspector.audio.trimIn')}
                     value={selectedClip.trimIn}
                     min={0}
                     max={3600}
@@ -1551,7 +1608,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                   />
 
                   <ScrubNumberInput
-                    label="Volume Gain"
+                    label={t('inspector.audio.volumeGain')}
                     value={selectedClip.gain}
                     min={0}
                     max={4}
@@ -1568,7 +1625,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
 
                   <div className="slv-grid-2">
                     <ScrubNumberInput
-                      label="Fade In"
+                      label={t('inspector.audio.fadeIn')}
                       value={selectedClip.fadeInDuration}
                       min={0}
                       max={selectedClip.duration}
@@ -1587,7 +1644,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                       testId="scrub-audio-fade-in"
                     />
                     <ScrubNumberInput
-                      label="Fade Out"
+                      label={t('inspector.audio.fadeOut')}
                       value={selectedClip.fadeOutDuration}
                       min={0}
                       max={selectedClip.duration}
@@ -1608,7 +1665,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                   </div>
 
                   <div className="slv-row">
-                    <span>Fast-Forward Audio</span>
+                    <span>{t('inspector.audio.ffAudio')}</span>
                     <select
                       className="slv-select"
                       value={selectedClip.playOnFastForward}
@@ -1624,14 +1681,18 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                       }
                       data-testid="select-audio-ff-policy"
                     >
-                      <option value="inherit">Inherit (Track / AP / Default ON)</option>
-                      <option value="on">Always ON</option>
-                      <option value="off">Muted</option>
+                      <option value="inherit">
+                        {t('inspector.audio.inheritFf')}
+                      </option>
+                      <option value="on">
+                        {t('inspector.audio.alwaysOn')}
+                      </option>
+                      <option value="off">{t('inspector.audio.muted')}</option>
                     </select>
                   </div>
 
                   <div className="slv-row">
-                    <span>Reverse Audio</span>
+                    <span>{t('inspector.audio.revAudio')}</span>
                     <select
                       className="slv-select"
                       value={selectedClip.playOnReverse}
@@ -1647,15 +1708,19 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                       }
                       data-testid="select-audio-rev-policy"
                     >
-                      <option value="inherit">Inherit (Track / AP / Default Muted)</option>
-                      <option value="on">Play Reversed Audio</option>
-                      <option value="off">Muted</option>
+                      <option value="inherit">
+                        {t('inspector.audio.inheritRev')}
+                      </option>
+                      <option value="on">
+                        {t('inspector.audio.playReversed')}
+                      </option>
+                      <option value="off">{t('inspector.audio.muted')}</option>
                     </select>
                   </div>
 
                   {(() => {
                     const clipTrack = project.tracks.find(
-                      (t) => t.id === selectedClip.trackId,
+                      (tr) => tr.id === selectedClip.trackId,
                     );
                     if (!clipTrack) return null;
                     return (
@@ -1675,10 +1740,12 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                             fontWeight: 600,
                           }}
                         >
-                          Track Audio Speed Policy ({clipTrack.name})
+                          {t('inspector.audio.trackPolicyTitle', {
+                            name: clipTrack.name,
+                          })}
                         </div>
                         <div className="slv-row">
-                          <span>Track FF Audio</span>
+                          <span>{t('inspector.audio.trackFf')}</span>
                           <select
                             className="slv-select"
                             value={clipTrack.audioPolicy?.fastForwardAudio ?? 'inherit'}
@@ -1697,13 +1764,19 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                             }
                             data-testid="select-track-ff-policy"
                           >
-                            <option value="inherit">Inherit AP / Default</option>
-                            <option value="on">Force ON</option>
-                            <option value="off">Force Muted</option>
+                            <option value="inherit">
+                              {t('inspector.audio.inheritAp')}
+                            </option>
+                            <option value="on">
+                              {t('inspector.audio.forceOn')}
+                            </option>
+                            <option value="off">
+                              {t('inspector.audio.forceMuted')}
+                            </option>
                           </select>
                         </div>
                         <div className="slv-row">
-                          <span>Track Reverse Audio</span>
+                          <span>{t('inspector.audio.trackRev')}</span>
                           <select
                             className="slv-select"
                             value={clipTrack.audioPolicy?.reverseAudio ?? 'inherit'}
@@ -1722,9 +1795,15 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                             }
                             data-testid="select-track-rev-policy"
                           >
-                            <option value="inherit">Inherit AP / Default</option>
-                            <option value="on">Force ON</option>
-                            <option value="off">Force Muted</option>
+                            <option value="inherit">
+                              {t('inspector.audio.inheritAp')}
+                            </option>
+                            <option value="on">
+                              {t('inspector.audio.forceOn')}
+                            </option>
+                            <option value="off">
+                              {t('inspector.audio.forceMuted')}
+                            </option>
                           </select>
                         </div>
                       </div>
@@ -1742,7 +1821,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     data-testid="btn-delete-clip"
                   >
                     <Trash2 size={12} />
-                    <span>Delete Audio Clip</span>
+                    <span>{t('inspector.audio.deleteClip')}</span>
                   </button>
                 </div>
               </div>
@@ -1754,13 +1833,15 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                 <div className="slv-section-header">
                   <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                     <Video size={12} />
-                    <span>Camera Clip</span>
+                    <span>{t('inspector.camClip.title')}</span>
                   </span>
-                  <span className="slv-badge slv-badge-glass">CAMERA</span>
+                  <span className="slv-badge slv-badge-glass">
+                    {t('inspector.cam.badge')}
+                  </span>
                 </div>
                 <div className="slv-section-content">
                   <div className="slv-row">
-                    <span>Active Camera</span>
+                    <span>{t('inspector.camClip.activeCamera')}</span>
                     <div style={{ display: 'flex', gap: 4 }}>
                       <select
                         className="slv-select"
@@ -1792,7 +1873,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                               cameraId: newCamId,
                             });
                         }}
-                        title="Create New Camera Node"
+                        title={t('inspector.camClip.newCameraTitle')}
                         data-testid="btn-add-camera-node"
                       >
                         <Plus size={12} />
@@ -1802,7 +1883,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
 
                   <div className="slv-grid-2">
                     <ScrubNumberInput
-                      label="Start"
+                      label={t('inspector.anim.start')}
                       value={selectedClip.startTime}
                       min={0}
                       max={project.settings.duration}
@@ -1817,7 +1898,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                       testId="scrub-cam-clip-start"
                     />
                     <ScrubNumberInput
-                      label="Dur"
+                      label={t('inspector.anim.dur')}
                       value={selectedClip.duration}
                       min={0.1}
                       max={project.settings.duration}
@@ -1834,7 +1915,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                   </div>
 
                   <div className="slv-row">
-                    <span>Transition In</span>
+                    <span>{t('inspector.camClip.transitionIn')}</span>
                     <select
                       className="slv-select"
                       value={selectedClip.transitionIn.type}
@@ -1851,22 +1932,32 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                       }
                       data-testid="select-cam-transition-type"
                     >
-                      <option value="cut">Instant Cut</option>
-                      <option value="spatial3d">3D Spatial Flight</option>
-                      <option value="crossfade">Crossfade</option>
-                      <option value="slide">Slide</option>
-                      <option value="push">Push</option>
-                      <option value="wipe">Wipe</option>
-                      <option value="zoomBlur">Zoom Blur</option>
-                      <option value="dipToBlack">Dip to Black</option>
-                      <option value="dipToWhite">Dip to White</option>
+                      <option value="cut">{t('transition.cut')}</option>
+                      <option value="spatial3d">
+                        {t('transition.spatial3d')}
+                      </option>
+                      <option value="crossfade">
+                        {t('transition.crossfade')}
+                      </option>
+                      <option value="slide">{t('transition.slide')}</option>
+                      <option value="push">{t('transition.push')}</option>
+                      <option value="wipe">{t('transition.wipe')}</option>
+                      <option value="zoomBlur">
+                        {t('transition.zoomBlur')}
+                      </option>
+                      <option value="dipToBlack">
+                        {t('transition.dipToBlack')}
+                      </option>
+                      <option value="dipToWhite">
+                        {t('transition.dipToWhite')}
+                      </option>
                     </select>
                   </div>
 
                   {selectedClip.transitionIn.type !== 'cut' && (
                     <>
                       <ScrubNumberInput
-                        label="Transition Dur"
+                        label={t('inspector.camClip.transitionDur')}
                         value={selectedClip.transitionIn.duration}
                         min={0.05}
                         max={selectedClip.duration}
@@ -1893,7 +1984,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                         selectedClip.transitionIn.type === 'push' ||
                         selectedClip.transitionIn.type === 'wipe') && (
                         <div className="slv-row">
-                          <span>Direction</span>
+                          <span>{t('inspector.camClip.direction')}</span>
                           <select
                             className="slv-select"
                             value={selectedClip.transitionIn.direction ?? 'left'}
@@ -1913,10 +2004,18 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                             }
                             data-testid="select-cam-transition-dir"
                           >
-                            <option value="left">Left</option>
-                            <option value="right">Right</option>
-                            <option value="up">Up</option>
-                            <option value="down">Down</option>
+                            <option value="left">
+                              {t('inspector.camClip.dirLeft')}
+                            </option>
+                            <option value="right">
+                              {t('inspector.camClip.dirRight')}
+                            </option>
+                            <option value="up">
+                              {t('inspector.camClip.dirUp')}
+                            </option>
+                            <option value="down">
+                              {t('inspector.camClip.dirDown')}
+                            </option>
                           </select>
                         </div>
                       )}
@@ -1953,7 +2052,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     data-testid="btn-delete-clip"
                   >
                     <Trash2 size={12} />
-                    <span>Delete Camera Clip</span>
+                    <span>{t('inspector.camClip.deleteClip')}</span>
                   </button>
                 </div>
               </div>
@@ -1970,8 +2069,10 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
             {selectedClip.kind === 'object' && (
               <div className="slv-section" data-testid="inspector-object-clip">
                 <div className="slv-section-header">
-                  <span>Object Clip Timing</span>
-                  <span className="slv-badge slv-badge-glass">OBJECT</span>
+                  <span>{t('inspector.objClip.title')}</span>
+                  <span className="slv-badge slv-badge-glass">
+                    {t('inspector.objClip.badge')}
+                  </span>
                 </div>
                 <div className="slv-section-content">
                   <div className="slv-row">
@@ -1981,7 +2082,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                         style={{ verticalAlign: 'middle', marginRight: 4 }}
                       />
                       {project.objects[selectedClip.objectId]?.name ??
-                        'Scene Object'}
+                        t('inspector.objClip.fallbackName')}
                     </span>
                     <button
                       className="slv-btn"
@@ -1992,12 +2093,12 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                         useUIStore.getState().setInspectorFocus('object');
                       }}
                     >
-                      Inspect Object
+                      {t('inspector.objClip.inspectObject')}
                     </button>
                   </div>
                   <div className="slv-grid-2">
                     <ScrubNumberInput
-                      label="Start"
+                      label={t('inspector.anim.start')}
                       value={selectedClip.startTime}
                       min={0}
                       max={project.settings.duration}
@@ -2011,7 +2112,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                       }
                     />
                     <ScrubNumberInput
-                      label="Dur"
+                      label={t('inspector.anim.dur')}
                       value={selectedClip.duration}
                       min={0.1}
                       max={project.settings.duration}
@@ -2040,16 +2141,14 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
           !showObjectPanel && (
           <div className="slv-section" data-testid="inspector-canvas-empty">
             <div className="slv-section-header">
-              <span>Canvas Overview</span>
+              <span>{t('inspector.empty.title')}</span>
               <span className="slv-badge slv-badge-glass">
                 {project.settings.width}×{project.settings.height}
               </span>
             </div>
             <div className="slv-section-content">
               <div style={{ color: 'var(--text-secondary)' }}>
-                Select an object, timeline clip, or Action Point to edit its 3D
-                Transform, Liquid Glass shader, hybrid To/By keyframes, or AP
-                waiting loops.
+                {t('inspector.empty.desc')}
               </div>
               <button
                 className="slv-btn"
@@ -2058,7 +2157,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                 }
                 data-testid="btn-inspector-bg-format"
               >
-                Edit Canvas Background Format...
+                {t('inspector.empty.editBg')}
               </button>
               <button
                 className="slv-btn"
@@ -2066,7 +2165,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                   useUIStore.getState().openDialog('projectSettings')
                 }
               >
-                Edit Project Resolution / FPS...
+                {t('inspector.empty.editSettings')}
               </button>
             </div>
           </div>
@@ -2080,9 +2179,9 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
             {/* Object Identity & Container Hierarchy */}
             <div className="slv-section">
               <div className="slv-section-header">
-                <span>Object & Hierarchy</span>
+                <span>{t('inspector.obj.title')}</span>
                 <span className="slv-badge slv-badge-glass">
-                  {selectedObj.type.toUpperCase()}
+                  {t(OBJECT_TYPE_KEY[selectedObj.type])}
                 </span>
               </div>
               <div className="slv-section-content">
@@ -2098,7 +2197,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                 />
 
                 <div className="slv-row">
-                  <span>Parent Container</span>
+                  <span>{t('inspector.obj.parent')}</span>
                   <select
                     className="slv-select"
                     style={{ maxWidth: 165 }}
@@ -2113,7 +2212,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     }
                     data-testid="select-object-parent"
                   >
-                    <option value="">(Root Scene)</option>
+                    <option value="">{t('inspector.obj.rootScene')}</option>
                     {Object.values(project.objects)
                       .filter((o) => o.id !== selectedObj.id)
                       .map((candidate) => (
@@ -2125,7 +2224,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                 </div>
 
                 <div className="slv-row">
-                  <span>Space</span>
+                  <span>{t('inspector.obj.space')}</span>
                   <select
                     className="slv-select"
                     value={selectedObj.space}
@@ -2136,8 +2235,10 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     }
                     data-testid="select-object-space"
                   >
-                    <option value="world">World Space (3D)</option>
-                    <option value="hud">HUD Space (Screen Fixed)</option>
+                    <option value="world">
+                      {t('inspector.obj.spaceWorld')}
+                    </option>
+                    <option value="hud">{t('inspector.obj.spaceHud')}</option>
                   </select>
                 </div>
                 {evaluatedScene.effectiveSpaceByObjId[selectedObj.id] !==
@@ -2150,16 +2251,17 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     }}
                     data-testid="text-effective-space-override"
                   >
-                    Effective Space:{' '}
-                    {evaluatedScene.effectiveSpaceByObjId[
-                      selectedObj.id
-                    ]?.toUpperCase()}{' '}
-                    (via Track / Parent)
+                    {t('inspector.obj.effectiveSpace', {
+                      space:
+                        evaluatedScene.effectiveSpaceByObjId[
+                          selectedObj.id
+                        ]?.toUpperCase() ?? '',
+                    })}
                   </div>
                 )}
 
                 <label className="slv-row" style={{ cursor: 'pointer' }}>
-                  <span>Clip Content (Mask Children)</span>
+                  <span>{t('inspector.obj.clipContent')}</span>
                   <input
                     type="checkbox"
                     checked={selectedObj.clipContent}
@@ -2180,7 +2282,9 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
             <div className="slv-section" data-testid="section-linked-animations">
               <div className="slv-section-header">
                 <span>
-                  Animations ({linkedAnimationsForSelectedObj.length})
+                  {t('inspector.obj.animations', {
+                    count: linkedAnimationsForSelectedObj.length,
+                  })}
                 </span>
                 <div style={{ display: 'flex', gap: 4 }}>
                   <button
@@ -2257,7 +2361,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
             {/* 3D Transform (Live Evaluated + AP Snap Auto-Keyframe aware) */}
             <div className="slv-section">
               <div className="slv-section-header">
-                <span>Transform (3D)</span>
+                <span>{t('inspector.obj.transform3d')}</span>
               </div>
               <div className="slv-section-content">
                 <div className="slv-grid-3">
@@ -2316,7 +2420,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
 
                 <div className="slv-grid-2">
                   <ScrubNumberInput
-                    label="W"
+                    label={t('inspector.obj.width')}
                     value={evaluatedObj.transform.width}
                     min={4}
                     max={16384}
@@ -2336,7 +2440,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     testId="scrub-transform-w"
                   />
                   <ScrubNumberInput
-                    label="H"
+                    label={t('inspector.obj.height')}
                     value={evaluatedObj.transform.height}
                     min={4}
                     max={16384}
@@ -2482,12 +2586,12 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
             {/* 3D Depth & Backface Control (SPEC.md §4.2) */}
             <div className="slv-section" data-testid="section-render3d-options">
               <div className="slv-section-header">
-                <span>3D Backface & Coplanar Depth</span>
+                <span>{t('inspector.obj.backfaceTitle')}</span>
                 <span className="slv-badge slv-badge-glass">3D</span>
               </div>
               <div className="slv-section-content">
                 <div className="slv-row">
-                  <span>Backface Display</span>
+                  <span>{t('inspector.obj.backfaceDisplay')}</span>
                   <select
                     className="slv-select"
                     value={selectedObj.render3d.backfaceMode}
@@ -2501,13 +2605,17 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     }
                     data-testid="select-backface-mode"
                   >
-                    <option value="mirror">Mirror (鏡像表示)</option>
-                    <option value="cull">Backface Cull (裏面非表示)</option>
+                    <option value="mirror">
+                      {t('inspector.obj.backfaceMirror')}
+                    </option>
+                    <option value="cull">
+                      {t('inspector.obj.backfaceCull')}
+                    </option>
                   </select>
                 </div>
 
                 <label className="slv-row" style={{ cursor: 'pointer' }}>
-                  <span>Auto-Flip Coplanar Order</span>
+                  <span>{t('inspector.obj.autoFlipCoplanar')}</span>
                   <input
                     type="checkbox"
                     checked={selectedObj.render3d.autoFlipCoplanarOrder}
@@ -2530,11 +2638,11 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
               selectedObj.type === 'container') && (
               <div className="slv-section">
                 <div className="slv-section-header">
-                  <span>Geometry</span>
+                  <span>{t('inspector.obj.geometry')}</span>
                 </div>
                 <div className="slv-section-content">
                   <div className="slv-row">
-                    <span>Shape</span>
+                    <span>{t('inspector.obj.shape')}</span>
                     <select
                       className="slv-select"
                       value={selectedObj.primitive}
@@ -2547,16 +2655,32 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                       }
                       data-testid="select-shape-primitive"
                     >
-                      <option value="roundedRect">Rounded Rect</option>
-                      <option value="rect">Rectangle</option>
-                      <option value="ellipse">Ellipse / Circle</option>
+                      <option value="roundedRect">
+                        {t('inspector.obj.prim.roundedRect')}
+                      </option>
+                      <option value="rect">
+                        {t('inspector.obj.prim.rect')}
+                      </option>
+                      <option value="ellipse">
+                        {t('inspector.obj.prim.ellipse')}
+                      </option>
                       {selectedObj.type === 'shape' && (
                         <>
-                          <option value="polygon">Regular Polygon</option>
-                          <option value="star">Star</option>
-                          <option value="arrow">Arrow</option>
-                          <option value="line">Line</option>
-                          <option value="custom">Custom Bezier Path</option>
+                          <option value="polygon">
+                            {t('inspector.obj.prim.polygon')}
+                          </option>
+                          <option value="star">
+                            {t('inspector.obj.prim.star')}
+                          </option>
+                          <option value="arrow">
+                            {t('inspector.obj.prim.arrow')}
+                          </option>
+                          <option value="line">
+                            {t('inspector.obj.prim.line')}
+                          </option>
+                          <option value="custom">
+                            {t('inspector.obj.prim.custom')}
+                          </option>
                         </>
                       )}
                     </select>
@@ -2565,7 +2689,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                   {(selectedObj.primitive === 'roundedRect' ||
                     selectedObj.primitive === 'custom') && (
                     <ScrubNumberInput
-                      label="Radius"
+                      label={t('inspector.obj.cornerRadius')}
                       value={selectedObj.cornerRadius}
                       min={0}
                       max={400}
@@ -2588,7 +2712,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     (selectedObj.primitive === 'polygon' ||
                       selectedObj.primitive === 'star') && (
                       <ScrubNumberInput
-                        label="Sides"
+                        label={t('inspector.obj.sides')}
                         value={selectedObj.sides}
                         min={3}
                         max={24}
@@ -2605,7 +2729,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                   {selectedObj.type === 'shape' &&
                     selectedObj.primitive === 'star' && (
                       <ScrubNumberInput
-                        label="Inner"
+                        label={t('inspector.obj.innerRadius')}
                         value={selectedObj.innerRadius}
                         min={0.1}
                         max={0.95}
@@ -2717,11 +2841,11 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
             {/* Base Fill, Opacity & Stroke */}
             <div className="slv-section">
               <div className="slv-section-header">
-                <span>Fill & Stroke</span>
+                <span>{t('inspector.obj.fillStroke')}</span>
               </div>
               <div className="slv-section-content">
                 <ScrubNumberInput
-                  label="Layer Opacity"
+                  label={t('inspector.obj.layerOpacity')}
                   value={Math.round(selectedObj.material.opacity * 100)}
                   min={0}
                   max={100}
@@ -2743,7 +2867,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                 {selectedObj.type !== 'image' && selectedObj.type !== 'video' && (
                   <>
                     <div className="slv-row">
-                      <span>Base Fill</span>
+                      <span>{t('inspector.obj.baseFill')}</span>
                       <select
                         className="slv-select"
                         value={selectedObj.material.fill.type}
@@ -2755,10 +2879,18 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                         }
                         data-testid="select-fill-type"
                       >
-                        <option value="solid">Solid Color</option>
-                        <option value="linearGradient">Linear Gradient</option>
-                        <option value="radialGradient">Radial Gradient</option>
-                        <option value="none">None (Transparent)</option>
+                        <option value="solid">
+                          {t('inspector.obj.fillSolid')}
+                        </option>
+                        <option value="linearGradient">
+                          {t('inspector.obj.fillLinear')}
+                        </option>
+                        <option value="radialGradient">
+                          {t('inspector.obj.fillRadial')}
+                        </option>
+                        <option value="none">
+                          {t('inspector.obj.fillNone')}
+                        </option>
                       </select>
                     </div>
 
@@ -2787,7 +2919,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                         />
                         <div style={{ flex: 1 }}>
                           <ScrubNumberInput
-                            label="Fill Alpha"
+                            label={t('inspector.obj.fillAlpha')}
                             value={Math.round(
                               selectedObj.material.fill.opacity * 100,
                             )}
@@ -2824,7 +2956,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                         {selectedObj.material.fill.type ===
                           'linearGradient' && (
                           <ScrubNumberInput
-                            label="Angle"
+                            label={t('inspector.obj.angle')}
                             value={selectedObj.material.fill.angle}
                             min={0}
                             max={360}
@@ -2877,7 +3009,9 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                             />
                             <div style={{ flex: 1 }}>
                               <ScrubNumberInput
-                                label={`Stop ${idx + 1} α`}
+                                label={t('inspector.obj.stopAlpha', {
+                                  index: idx + 1,
+                                })}
                                 value={Math.round(st.opacity * 100)}
                                 min={0}
                                 max={100}
@@ -2915,7 +3049,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
 
                 {/* Stroke */}
                 <label className="slv-row" style={{ cursor: 'pointer' }}>
-                  <span>Stroke Outline</span>
+                  <span>{t('inspector.obj.strokeOutline')}</span>
                   <input
                     type="checkbox"
                     checked={selectedObj.material.stroke.enabled}
@@ -2949,7 +3083,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                       />
                       <div style={{ flex: 1 }}>
                         <ScrubNumberInput
-                          label="Width"
+                          label={t('inspector.obj.strokeWidth')}
                           value={selectedObj.material.stroke.width}
                           min={0.5}
                           max={60}
@@ -2971,7 +3105,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     {selectedObj.type === 'shape' && evaluatedObj && (
                       <div className="slv-grid-3">
                         <ScrubNumberInput
-                          label="Start"
+                          label={t('inspector.obj.trimStart')}
                           value={Math.round(
                             evaluatedObj.material.stroke.trimStart * 100,
                           )}
@@ -2992,7 +3126,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                           testId="scrub-stroke-trim-start"
                         />
                         <ScrubNumberInput
-                          label="End"
+                          label={t('inspector.obj.trimEnd')}
                           value={Math.round(
                             evaluatedObj.material.stroke.trimEnd * 100,
                           )}
@@ -3013,7 +3147,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                           testId="scrub-stroke-trim-end"
                         />
                         <ScrubNumberInput
-                          label="Off"
+                          label={t('inspector.obj.trimOff')}
                           value={Math.round(
                             evaluatedObj.material.stroke.trimOffset * 100,
                           )}
@@ -3063,23 +3197,23 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     }
                     data-testid="checkbox-glass-enabled"
                   />
-                  <span>Backdrop Blur & Liquid Glass</span>
+                  <span>{t('inspector.glass.title')}</span>
                 </label>
                 <div style={{ display: 'flex', gap: 4 }}>
                   <button
                     className="slv-btn"
                     style={{ height: 22, padding: '0 6px', fontSize: 10.5 }}
                     onClick={() => useUIStore.getState().openDialog('savePreset')}
-                    title="Save current material as My Preset"
+                    title={t('inspector.glass.saveTitle')}
                     data-testid="btn-inspector-save-preset"
                   >
                     <Sparkles size={11} />
-                    <span>Save</span>
+                    <span>{t('common.save')}</span>
                   </button>
                   <button
                     className="slv-btn slv-btn-icon"
                     style={{ height: 22, minWidth: 22, padding: 0 }}
-                    title="Export Current Liquid Glass Material as JSON"
+                    title={t('inspector.glass.exportJsonTitle')}
                     onClick={() => {
                       if (!window.slivieApi) return;
                       const preset = createCustomPresetFromMaterial(
@@ -3099,7 +3233,9 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                             useUIStore
                               .getState()
                               .setStatusMessage(
-                                `Exported Liquid Glass JSON: ${res.filePath}`,
+                                t('status.glassJsonExported', {
+                                  path: res.filePath,
+                                }),
                               );
                           }
                         });
@@ -3114,7 +3250,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
               <div className="slv-section-content">
                 {/* Preset Selector */}
                 <div className="slv-row">
-                  <span>Preset</span>
+                  <span>{t('inspector.glass.preset')}</span>
                   <select
                     className="slv-select"
                     value=""
@@ -3129,7 +3265,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     }}
                     data-testid="select-glass-preset"
                   >
-                    <option value="">Apply Preset...</option>
+                    <option value="">{t('inspector.glass.applyPreset')}</option>
                     {allPresets.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.builtIn ? p.name : `★ ${p.name}`}
@@ -3139,7 +3275,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                 </div>
 
                 <ScrubNumberInput
-                  label="Backdrop Blur"
+                  label={t('inspector.glass.backdropBlur')}
                   value={selectedObj.material.glass.backdropBlur}
                   min={0}
                   max={120}
@@ -3164,11 +3300,11 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     color: 'var(--text-secondary)',
                   }}
                 >
-                  Liquid Refraction & Bevel
+                  {t('inspector.glass.refractionSection')}
                 </div>
                 <div className="slv-grid-2">
                   <ScrubNumberInput
-                    label="Refract"
+                    label={t('inspector.glass.refract')}
                     value={selectedObj.material.glass.refractionStrength}
                     min={0}
                     max={2}
@@ -3186,7 +3322,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     testId="scrub-glass-refraction"
                   />
                   <ScrubNumberInput
-                    label="Bevel"
+                    label={t('inspector.glass.bevel')}
                     value={selectedObj.material.glass.bevelWidth}
                     min={1}
                     max={120}
@@ -3205,7 +3341,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                   />
                 </div>
                 <ScrubNumberInput
-                  label="Chromatic Aberration"
+                  label={t('inspector.glass.chromaticAberration')}
                   value={selectedObj.material.glass.chromaticAberration}
                   min={0}
                   max={1}
@@ -3230,11 +3366,11 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     color: 'var(--text-secondary)',
                   }}
                 >
-                  Backdrop Color Correction
+                  {t('inspector.glass.colorSection')}
                 </div>
                 <div className="slv-grid-3">
                   <ScrubNumberInput
-                    label="Sat"
+                    label={t('inspector.glass.sat')}
                     value={selectedObj.material.glass.backdropSaturation}
                     min={0}
                     max={3}
@@ -3252,7 +3388,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     testId="scrub-glass-saturation"
                   />
                   <ScrubNumberInput
-                    label="Bright"
+                    label={t('inspector.glass.bright')}
                     value={selectedObj.material.glass.backdropBrightness}
                     min={-1}
                     max={1}
@@ -3270,7 +3406,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     testId="scrub-glass-brightness"
                   />
                   <ScrubNumberInput
-                    label="Contr"
+                    label={t('inspector.glass.contr')}
                     value={selectedObj.material.glass.backdropContrast}
                     min={0}
                     max={3}
@@ -3296,11 +3432,11 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     color: 'var(--text-secondary)',
                   }}
                 >
-                  Edge Highlight (Specular) & Frost Grain
+                  {t('inspector.glass.specularSection')}
                 </div>
                 <div className="slv-grid-3">
                   <ScrubNumberInput
-                    label="Spec"
+                    label={t('inspector.glass.spec')}
                     value={selectedObj.material.glass.specularIntensity}
                     min={0}
                     max={2}
@@ -3318,7 +3454,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     testId="scrub-glass-specular"
                   />
                   <ScrubNumberInput
-                    label="Angle"
+                    label={t('inspector.glass.specAngle')}
                     value={selectedObj.material.glass.specularAngle}
                     min={0}
                     max={360}
@@ -3337,7 +3473,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                     testId="scrub-glass-spec-angle"
                   />
                   <ScrubNumberInput
-                    label="Rim W"
+                    label={t('inspector.glass.rimW')}
                     value={selectedObj.material.glass.specularWidth}
                     min={1}
                     max={80}
@@ -3356,7 +3492,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = ({
                   />
                 </div>
                 <ScrubNumberInput
-                  label="Frost Grain"
+                  label={t('inspector.glass.frostGrain')}
                   value={selectedObj.material.glass.grainIntensity}
                   min={0}
                   max={1}

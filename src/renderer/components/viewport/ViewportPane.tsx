@@ -53,6 +53,7 @@ import {
 import { Gizmo3DOverlay } from './Gizmo3DOverlay';
 import { FreeViewViewport } from './FreeViewViewport';
 import { VectorVertexOverlay } from './VectorVertexOverlay';
+import { translateTransitionType, useI18n } from '@renderer/i18n';
 
 interface ContextMenuState {
   x: number;
@@ -65,6 +66,7 @@ interface ContextMenuState {
 const RULER_SIZE = 22;
 
 export const ViewportPane: React.FC = () => {
+  const { locale, t } = useI18n();
   const project = useProjectStore((s) => s.project);
   const assetStatuses = useProjectStore((s) => s.assetStatuses);
 
@@ -813,9 +815,7 @@ export const ViewportPane: React.FC = () => {
         const apName =
           pState.project.actionPoints.find((a) => a.id === res.apId)?.name ??
           'AP';
-        uState.setStatusMessage(
-          `AP Snap Editing: Auto-keyframed To Animation → ${apName}`,
-        );
+        uState.setStatusMessage(t('status.apSnapKeyframed', { apName }));
       }
     };
 
@@ -1112,8 +1112,10 @@ export const ViewportPane: React.FC = () => {
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Presentation size={15} color="var(--accent)" />
-              <strong>Presentation Mode Active</strong>
-              <span className="slv-badge slv-badge-online">LIVE</span>
+              <strong>{t('viewport.presentingActive')}</strong>
+              <span className="slv-badge slv-badge-online">
+                {t('viewport.liveBadge')}
+              </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <button
@@ -1124,7 +1126,7 @@ export const ViewportPane: React.FC = () => {
                 data-testid="btn-focus-audience"
               >
                 <Presentation size={12} />
-                <span>Audience</span>
+                <span>{t('viewport.audienceBtn')}</span>
               </button>
               <button
                 className="slv-btn"
@@ -1138,8 +1140,8 @@ export const ViewportPane: React.FC = () => {
                 <MonitorPlay size={12} />
                 <span>
                   {presWindowStatus.presenterOpen
-                    ? 'Hide Presenter'
-                    : 'Open Presenter'}
+                    ? t('viewport.hidePresenter')
+                    : t('viewport.openPresenter')}
                 </span>
               </button>
               <button
@@ -1148,7 +1150,7 @@ export const ViewportPane: React.FC = () => {
                 data-testid="btn-banner-swap-displays"
               >
                 <ArrowLeftRight size={12} />
-                <span>Swap</span>
+                <span>{t('common.swap')}</span>
               </button>
               <button
                 className="slv-btn slv-btn-danger"
@@ -1156,7 +1158,7 @@ export const ViewportPane: React.FC = () => {
                 data-testid="btn-banner-end-presentation"
               >
                 <Square size={11} />
-                <span>End Show</span>
+                <span>{t('toolbar.endShow')}</span>
               </button>
             </div>
           </div>
@@ -1171,15 +1173,22 @@ export const ViewportPane: React.FC = () => {
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
               <Video size={13} color="var(--accent)" />
               <span className="slv-pane-title">
-                Camera View · {activeCamEval.resolvedCamera.name}
+                {t('viewport.cameraViewTitle', {
+                  name: activeCamEval.resolvedCamera.name,
+                })}
               </span>
               {activeCamEval.transition && (
                 <span
                   className="slv-badge slv-badge-glass"
                   data-testid="badge-active-camera-transition"
                 >
-                  Transition: {activeCamEval.transition.type} (
-                  {Math.round(activeCamEval.transition.rawProgress * 100)}%)
+                  {t('viewport.transitionBadge', {
+                    type: translateTransitionType(
+                      locale,
+                      activeCamEval.transition.type,
+                    ),
+                    pct: Math.round(activeCamEval.transition.rawProgress * 100),
+                  })}
                 </span>
               )}
             </div>
@@ -1190,7 +1199,7 @@ export const ViewportPane: React.FC = () => {
                     className="slv-badge slv-badge-online"
                     data-testid="badge-dual-detached"
                   >
-                    2nd View: Separate Window
+                    {t('viewport.dualDetachedBadge')}
                   </span>
                   <button
                     className="slv-btn"
@@ -1199,7 +1208,7 @@ export const ViewportPane: React.FC = () => {
                     data-testid="btn-redock-viewport-free"
                   >
                     <Minimize2 size={11} />
-                    <span>Re-dock</span>
+                    <span>{t('common.redock')}</span>
                   </button>
                 </>
               )}
@@ -1208,11 +1217,11 @@ export const ViewportPane: React.FC = () => {
                   className="slv-btn"
                   style={{ height: 21, padding: '0 6px', fontSize: 10.5 }}
                   onClick={() => window.slivieApi?.detachPane('viewport-free')}
-                  title="Pop Out Free 3D View into Separate Window"
+                  title={t('viewport.separateWindowTitle')}
                   data-testid="btn-popout-dual-window"
                 >
                   <ExternalLink size={11} />
-                  <span>Separate Window</span>
+                  <span>{t('viewport.separateWindow')}</span>
                 </button>
               )}
             </div>
@@ -1276,7 +1285,7 @@ export const ViewportPane: React.FC = () => {
                     e.stopPropagation();
                     useProjectStore.getState().removeGuide(g.id);
                   }}
-                  title="Double-click to remove guide"
+                  title={t('viewport.guideRemoveTitle')}
                   style={
                     g.orientation === 'horizontal'
                       ? {
@@ -1415,7 +1424,7 @@ export const ViewportPane: React.FC = () => {
               >
                 <Diamond size={11} />
                 <span>
-                  AP Snap Active ({snappedAp.name}) — Move/Transform to Auto-Keyframe
+                  {t('viewport.apSnapBadge', { name: snappedAp.name })}
                 </span>
               </div>
             )}
@@ -1444,10 +1453,11 @@ export const ViewportPane: React.FC = () => {
                 >
                   <FastForward size={13} />
                   <span>
-                    Waiting at{' '}
-                    {project.actionPoints.find((a) => a.id === waitingApId)
-                      ?.name ?? 'AP'}{' '}
-                    — Click or Enter / → to Release
+                    {t('viewport.rehearsalWaitingBtn', {
+                      name:
+                        project.actionPoints.find((a) => a.id === waitingApId)
+                          ?.name ?? 'AP',
+                    })}
                   </span>
                 </button>
               )}
@@ -1494,14 +1504,14 @@ export const ViewportPane: React.FC = () => {
                     fontWeight: 700,
                   }}
                 >
-                  HUD FIXED
+                  {t('viewport.hudFixedBadge')}
                 </span>
               )}
 
               {/* Rotation Handle */}
               <div
                 onPointerDown={startRotateSelected}
-                title="Drag to rotate Rz (Shift: 15° snap)"
+                title={t('viewport.rotateHandleTitle')}
                 style={{
                   position: 'absolute',
                   left: '50%',
@@ -1595,7 +1605,7 @@ export const ViewportPane: React.FC = () => {
             <>
               <div
                 onPointerDown={(e) => startCreateGuideFromRuler(e, 'horizontal')}
-                title="Drag downward to add horizontal guide"
+                title={t('viewport.rulerHTitle')}
                 style={{
                   position: 'absolute',
                   top: 0,
@@ -1636,7 +1646,7 @@ export const ViewportPane: React.FC = () => {
               </div>
               <div
                 onPointerDown={(e) => startCreateGuideFromRuler(e, 'vertical')}
-                title="Drag rightward to add vertical guide"
+                title={t('viewport.rulerVTitle')}
                 style={{
                   position: 'absolute',
                   top: RULER_SIZE,
@@ -1706,7 +1716,7 @@ export const ViewportPane: React.FC = () => {
                 }}
                 data-testid="ctx-background-format"
               >
-                <span>Canvas Background Format...</span>
+                <span>{t('viewport.ctx.bgFormat')}</span>
               </button>
               <button
                 className="slv-context-item"
@@ -1716,14 +1726,14 @@ export const ViewportPane: React.FC = () => {
                     glassEnabled: true,
                     x: Math.round(contextMenu.canvasX),
                     y: Math.round(contextMenu.canvasY),
-                    name: 'Liquid Glass Card',
+                    name: t('toolbar.newGlassLayerName'),
                   });
                   useUIStore.getState().selectObjects([id]);
                   setContextMenu(null);
                 }}
                 data-testid="ctx-add-glass-here"
               >
-                <span>Add Liquid Glass Layer Here</span>
+                <span>{t('viewport.ctx.addGlassHere')}</span>
               </button>
               <button
                 className="slv-context-item"
@@ -1738,7 +1748,7 @@ export const ViewportPane: React.FC = () => {
                   setContextMenu(null);
                 }}
               >
-                <span>Add Clipping Container Here</span>
+                <span>{t('viewport.ctx.addContainerHere')}</span>
               </button>
 
               <div className="slv-context-sep" />
@@ -1753,7 +1763,9 @@ export const ViewportPane: React.FC = () => {
                 }}
               >
                 <span>
-                  {project.settings.showRulers ? 'Hide Rulers' : 'Show Rulers'}
+                  {project.settings.showRulers
+                    ? t('viewport.ctx.hideRulers')
+                    : t('viewport.ctx.showRulers')}
                 </span>
               </button>
               <button
@@ -1766,7 +1778,9 @@ export const ViewportPane: React.FC = () => {
                 }}
               >
                 <span>
-                  {project.settings.showGrid ? 'Hide Grid' : 'Show Grid'}
+                  {project.settings.showGrid
+                    ? t('viewport.ctx.hideGrid')
+                    : t('viewport.ctx.showGrid')}
                 </span>
               </button>
               <button
@@ -1776,7 +1790,7 @@ export const ViewportPane: React.FC = () => {
                   setContextMenu(null);
                 }}
               >
-                <span>Clear All Guides</span>
+                <span>{t('viewport.ctx.clearGuides')}</span>
               </button>
               <button
                 className="slv-context-item"
@@ -1785,7 +1799,7 @@ export const ViewportPane: React.FC = () => {
                   setContextMenu(null);
                 }}
               >
-                <span>Fit Canvas to Viewport</span>
+                <span>{t('viewport.ctx.fitCanvas')}</span>
               </button>
 
               {contextMenu.hitObjectId && (
@@ -1805,7 +1819,7 @@ export const ViewportPane: React.FC = () => {
                       }}
                       data-testid="ctx-edit-vertices"
                     >
-                      <span>Edit Vector Vertices / Handles</span>
+                      <span>{t('viewport.ctx.editVertices')}</span>
                     </button>
                   )}
                   <button
@@ -1820,7 +1834,7 @@ export const ViewportPane: React.FC = () => {
                       setContextMenu(null);
                     }}
                   >
-                    <span>Apply Liquid Glass Preset</span>
+                    <span>{t('viewport.ctx.applyGlassPreset')}</span>
                   </button>
                   <button
                     className="slv-context-item"
@@ -1836,7 +1850,7 @@ export const ViewportPane: React.FC = () => {
                       setContextMenu(null);
                     }}
                   >
-                    <span>Toggle World / HUD Space</span>
+                    <span>{t('viewport.ctx.toggleSpace')}</span>
                   </button>
                   <button
                     className="slv-context-item"
@@ -1852,7 +1866,7 @@ export const ViewportPane: React.FC = () => {
                       setContextMenu(null);
                     }}
                   >
-                    <span>Toggle Clip Content Mask</span>
+                    <span>{t('viewport.ctx.toggleClipContent')}</span>
                   </button>
                   <button
                     className="slv-context-item"
@@ -1864,7 +1878,7 @@ export const ViewportPane: React.FC = () => {
                       setContextMenu(null);
                     }}
                   >
-                    <span>Duplicate Object</span>
+                    <span>{t('viewport.ctx.duplicateObject')}</span>
                   </button>
                   <button
                     className="slv-context-item"
@@ -1877,7 +1891,7 @@ export const ViewportPane: React.FC = () => {
                       setContextMenu(null);
                     }}
                   >
-                    <span>Delete Object</span>
+                    <span>{t('viewport.ctx.deleteObject')}</span>
                   </button>
                 </>
               )}

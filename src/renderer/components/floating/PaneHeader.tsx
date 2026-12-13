@@ -1,6 +1,7 @@
 import React from 'react';
 import { ExternalLink, Minimize2, PanelBottomClose, PanelLeftClose, PanelRightClose } from 'lucide-react';
 import { DetachablePaneId } from '@shared/ipc/channels';
+import { useI18n } from '@renderer/i18n';
 
 export interface PaneHeaderProps {
   paneId: DetachablePaneId;
@@ -17,6 +18,7 @@ export const PaneHeader: React.FC<PaneHeaderProps> = ({
   onCollapse,
   extraActions,
 }) => {
+  const { t } = useI18n();
   const handleDetach = async (): Promise<void> => {
     if (window.slivieApi) {
       await window.slivieApi.detachPane(paneId);
@@ -55,11 +57,11 @@ export const PaneHeader: React.FC<PaneHeaderProps> = ({
             className="slv-btn slv-btn-primary"
             style={{ height: 23, padding: '0 7px', fontSize: 11 }}
             onClick={handleDockBack}
-            title="Dock pane back into main workspace"
+            title={t('pane.dockTitle')}
             data-testid={`btn-dock-${paneId}`}
           >
             <Minimize2 size={13} />
-            <span>Dock</span>
+            <span>{t('common.dock')}</span>
           </button>
         ) : (
           <>
@@ -67,7 +69,7 @@ export const PaneHeader: React.FC<PaneHeaderProps> = ({
               className="slv-btn slv-btn-icon"
               style={{ height: 23, minWidth: 23 }}
               onClick={handleDetach}
-              title="Tear off into floating window"
+              title={t('pane.detachTitle')}
               data-testid={`btn-detach-${paneId}`}
             >
               <ExternalLink size={13} />
@@ -77,7 +79,7 @@ export const PaneHeader: React.FC<PaneHeaderProps> = ({
                 className="slv-btn slv-btn-icon"
                 style={{ height: 23, minWidth: 23 }}
                 onClick={onCollapse}
-                title="Collapse pane"
+                title={t('pane.collapseTitle')}
                 data-testid={`btn-collapse-${paneId}`}
               >
                 <CollapseIcon size={13} />

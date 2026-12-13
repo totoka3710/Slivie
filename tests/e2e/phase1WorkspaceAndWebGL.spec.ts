@@ -603,9 +603,9 @@ test.describe('Phase 1 Electron App: 5-Pane UI, Floating Tear-Off, WebGL2 Multi-
       .locator('[data-testid^="custom-preset-"]')
       .filter({ hasText: 'E2E Prism Glass' })
       .first();
-    await customPresetRow.getByRole('button', { name: 'Apply' }).click();
+    await customPresetRow.locator('[data-testid^="btn-apply-preset-"]').click();
     await expect(mainWin.getByTestId('checkbox-glass-enabled')).toBeChecked();
-    await customPresetRow.locator('button[title="Delete Custom Preset"]').click();
+    await customPresetRow.locator('[data-testid^="btn-delete-preset-"]').click();
 
     // 6. Save as .slvz package and verify .slv Save button is disabled when .slvz is opened (SPEC §1.3)
     const slvzTarget = path.join(tempDir, 'oneway_test.slvz');

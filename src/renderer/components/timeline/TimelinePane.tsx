@@ -56,6 +56,12 @@ import {
   AudioClip,
   TimelineClip,
 } from '@shared/schema/project';
+import {
+  translateAnimGroup,
+  translateAnimProp,
+  translateTransitionType,
+  useI18n,
+} from '@renderer/i18n';
 
 export interface TimelinePaneProps {
   isFloatingWindow?: boolean;
@@ -73,6 +79,7 @@ function renderAudioClipWaveformSvg(params: {
   peaks: number[];
   audible: boolean;
   isOffline: boolean;
+  offlineLabel: string;
 }): React.ReactNode {
   const {
     clip,
@@ -82,6 +89,7 @@ function renderAudioClipWaveformSvg(params: {
     peaks,
     audible,
     isOffline,
+    offlineLabel,
   } = params;
 
   if (isOffline) {
@@ -94,7 +102,7 @@ function renderAudioClipWaveformSvg(params: {
           marginLeft: 6,
         }}
       >
-        MEDIA OFFLINE
+        {offlineLabel}
       </span>
     );
   }
@@ -171,6 +179,7 @@ function renderAudioClipWaveformSvg(params: {
 export const TimelinePane: React.FC<TimelinePaneProps> = ({
   isFloatingWindow = false,
 }) => {
+  const { locale, t } = useI18n();
   const project = useProjectStore((s) => s.project);
   const assetStatuses = useProjectStore((s) => s.assetStatuses);
 
@@ -320,9 +329,11 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
         disableSnap: ev.altKey,
       });
       setSnapGuideTime(snapped.didSnap ? snapped.snappedTime : null);
-      const t = Math.round(snapped.snappedTime * 100) / 100;
-      useProjectStore.getState().updateActionPoint(apId, { time: t }, txKey);
-      useUIStore.getState().setCurrentTime(t);
+      const snappedSec = Math.round(snapped.snappedTime * 100) / 100;
+      useProjectStore
+        .getState()
+        .updateActionPoint(apId, { time: snappedSec }, txKey);
+      useUIStore.getState().setCurrentTime(snappedSec);
     };
     const onUp = (): void => {
       setSnapGuideTime(null);
@@ -650,7 +661,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
           useUIStore.getState().setIsPlaying(false);
           useUIStore.getState().setCurrentTime(0);
         }}
-        title="Return to Start (00:00)"
+        title={t('timeline.stopTitle')}
         data-testid="btn-timeline-stop"
       >
         <SkipBack size={13} />
@@ -661,11 +672,11 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
         onClick={() =>
           useUIStore.getState().togglePlayPause(project.settings.duration)
         }
-        title="Play / Pause (Space)"
+        title={t('timeline.playPauseTitle')}
         data-testid="btn-timeline-play"
       >
         {isPlaying ? <Pause size={13} /> : <Play size={13} />}
-        <span>{isPlaying ? 'Pause' : 'Play'}</span>
+        <span>{isPlaying ? t('timeline.pause') : t('timeline.play')}</span>
       </button>
 
       {playbackMode === 'rehearsal' &&
@@ -678,17 +689,18 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
             onClick={() =>
               useUIStore.getState().triggerRehearsalAction(project)
             }
-            title="Release Waiting Action Point (Enter / →)"
+            title={t('timeline.releaseApTitle')}
             data-testid="btn-release-ap"
           >
             <FastForward size={12} />
             <span>
               {playbackStatus === 'releasing_cycle'
-                ? 'Completing Cycle...'
-                : `Release ${
-                    project.actionPoints.find((a) => a.id === waitingApId)
-                      ?.name ?? 'AP'
-                  }`}
+                ? t('timeline.completingCycle')
+                : t('timeline.releaseAp', {
+                    name:
+                      project.actionPoints.find((a) => a.id === waitingApId)
+                        ?.name ?? 'AP',
+                  })}
             </span>
           </button>
         )}
@@ -710,7 +722,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                 : 'seconds',
           })
         }
-        title="Click to toggle Seconds (00:01.50) ⇔ Frames (00:01:30)"
+        title={t('timeline.timeFormatTitle')}
         data-testid="btn-toggle-time-format"
       >
         {formattedTime}
@@ -725,11 +737,11 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
             .getState()
             .setPlaybackMode(e.target.value as 'continuous' | 'rehearsal')
         }
-        title="Preview Playback Mode (SPEC §5.6)"
+        title={t('timeline.playbackModeTitle')}
         data-testid="select-playback-mode"
       >
-        <option value="continuous">Continuous</option>
-        <option value="rehearsal">Rehearsal (AP)</option>
+        <option value="continuous">{t('timeline.modeContinuous')}</option>
+        <option value="rehearsal">{t('timeline.modeRehearsal')}</option>
       </select>
 
       <button
@@ -749,40 +761,40 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
         onClick={() =>
           useUIStore.getState().setApSnapAutoKeyframe(!apSnapAutoKeyframe)
         }
-        title="AP Snap Auto-Keyframe (When playhead is snapped to an AP, canvas transforms auto-generate/update To animations)"
+        title={t('timeline.apSnapTitle')}
         data-testid="btn-toggle-ap-snap"
       >
         <Diamond size={11} />
-        <span>AP Snap</span>
+        <span>{t('timeline.apSnap')}</span>
       </button>
 
       <button
         className="slv-btn"
         style={{ height: 23, padding: '0 6px' }}
         onClick={() => useProjectStore.getState().addTrack()}
-        title="Add Mixed Track"
+        title={t('timeline.addTrackTitle')}
         data-testid="btn-add-track"
       >
         <Plus size={12} />
-        <span>Track</span>
+        <span>{t('timeline.addTrack')}</span>
       </button>
 
       <button
         className="slv-btn"
         style={{ height: 23, padding: '0 6px' }}
         onClick={() => useProjectStore.getState().addGroupTrack()}
-        title="Add Folder / Group Track"
+        title={t('timeline.addFolderTitle')}
         data-testid="btn-add-group-track"
       >
         <FolderPlus size={12} />
-        <span>Folder</span>
+        <span>{t('timeline.addFolder')}</span>
       </button>
 
       <button
         className="slv-btn"
         style={{ height: 23, padding: '0 6px' }}
         onClick={() => handleQuickAddAnimation('to')}
-        title="Add Absolute (To) Animation Clip for Selected Objects"
+        title={t('timeline.addToTitle')}
         data-testid="btn-add-to-anim"
       >
         <Sparkles size={12} />
@@ -793,7 +805,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
         className="slv-btn"
         style={{ height: 23, padding: '0 6px' }}
         onClick={() => handleQuickAddAnimation('by')}
-        title="Add Relative (By) Offset / Wave Animation Clip for Selected Objects"
+        title={t('timeline.addByTitle')}
         data-testid="btn-add-by-anim"
       >
         <Repeat size={12} />
@@ -809,22 +821,22 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
             .addCameraClip(undefined, { startTime: currentTime });
           useUIStore.getState().selectClips([cid], true);
         }}
-        title="Add Camera Clip at Playhead"
+        title={t('timeline.addCamTitle')}
         data-testid="btn-add-camera-clip"
       >
         <Video size={12} />
-        <span>+ Cam</span>
+        <span>{t('timeline.addCam')}</span>
       </button>
 
       <button
         className="slv-btn"
         style={{ height: 23, padding: '0 6px' }}
         onClick={handleQuickAddAudioClip}
-        title="Add Audio Clip (or Import Audio File)"
+        title={t('timeline.addAudioTitle')}
         data-testid="btn-add-audio-clip"
       >
         <Volume2 size={12} />
-        <span>+ Audio</span>
+        <span>{t('timeline.addAudio')}</span>
       </button>
 
       <button
@@ -834,7 +846,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
           const apId = useProjectStore.getState().addActionPoint(currentTime);
           useUIStore.getState().selectActionPoint(apId, currentTime);
         }}
-        title="Add Action Point at Playhead"
+        title={t('timeline.addApTitle')}
         data-testid="btn-add-ap"
       >
         <Diamond size={12} />
@@ -853,7 +865,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
     >
       <PaneHeader
         paneId="timeline"
-        title="Timeline"
+        title={t('timeline.title')}
         isFloatingWindow={isFloatingWindow}
         extraActions={toolbarExtras}
         onCollapse={
@@ -896,9 +908,12 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
             }}
           >
             <span>
-              Tracks ({visibleRows.length}/{project.tracks.length})
+              {t('timeline.tracksCount', {
+                visible: visibleRows.length,
+                total: project.tracks.length,
+              })}
             </span>
-            <span>Zoom: {Math.round(pxPerSec)}px/s</span>
+            <span>{t('timeline.zoom', { px: Math.round(pxPerSec) })}</span>
           </div>
 
           <div
@@ -951,8 +966,8 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                       }
                       title={
                         track.collapsed
-                          ? 'Expand Folder Track'
-                          : 'Collapse Folder Track'
+                          ? t('timeline.expandFolderTitle')
+                          : t('timeline.collapseFolderTitle')
                       }
                       data-testid={`btn-track-collapse-${track.id}`}
                     >
@@ -979,7 +994,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                           .getState()
                           .updateTrack(track.id, { colorLabel: e.target.value })
                       }
-                      title="Track Color Label"
+                      title={t('timeline.trackColorTitle')}
                       style={{
                         width: 11,
                         height: 11,
@@ -1027,16 +1042,16 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                             e.target.value ? e.target.value : null,
                           )
                       }
-                      title="Assign Track to Folder Group"
+                      title={t('timeline.assignGroupTitle')}
                       style={{
                         height: 19,
-                        width: 44,
+                        width: 50,
                         fontSize: 9.5,
                         padding: '0 2px',
                       }}
                       data-testid={`select-track-group-${track.id}`}
                     >
-                      <option value="">Root</option>
+                      <option value="">{t('common.root')}</option>
                       {groupTracks.map((g) => (
                         <option key={g.id} value={g.id}>
                           {g.name}
@@ -1056,7 +1071,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                           | 'hud',
                       })
                     }
-                    title="Track Space Override (Inherit / World 3D / HUD Screen-Fixed)"
+                    title={t('timeline.spaceOverrideTitle')}
                     style={{
                       height: 19,
                       width: 54,
@@ -1073,7 +1088,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                     }}
                     data-testid={`select-track-space-${track.id}`}
                   >
-                    <option value="inherit">Auto</option>
+                    <option value="inherit">{t('common.auto')}</option>
                     <option value="world">3D</option>
                     <option value="hud">HUD</option>
                   </select>
@@ -1086,7 +1101,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                         .getState()
                         .updateTrack(track.id, { visible: !track.visible })
                     }
-                    title="Toggle Track Visibility"
+                    title={t('timeline.trackVisTitle')}
                     data-testid={`btn-track-vis-${track.id}`}
                   >
                     {effVisible ? <Eye size={11} /> : <EyeOff size={11} />}
@@ -1099,7 +1114,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                         .getState()
                         .updateTrack(track.id, { locked: !track.locked })
                     }
-                    title="Toggle Track Lock"
+                    title={t('timeline.trackLockTitle')}
                     data-testid={`btn-track-lock-${track.id}`}
                   >
                     {effLocked ? <Lock size={11} /> : <Unlock size={11} />}
@@ -1112,7 +1127,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                         .getState()
                         .updateTrack(track.id, { muted: !track.muted })
                     }
-                    title="Mute Audio (M)"
+                    title={t('timeline.trackMuteTitle')}
                     data-testid={`btn-track-mute-${track.id}`}
                   >
                     M
@@ -1125,7 +1140,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                         .getState()
                         .updateTrack(track.id, { solo: !track.solo })
                     }
-                    title="Solo Audio (S)"
+                    title={t('timeline.trackSoloTitle')}
                     data-testid={`btn-track-solo-${track.id}`}
                   >
                     S
@@ -1139,7 +1154,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                         .getState()
                         .reorderTrack(track.id, indexInProject - 1)
                     }
-                    title="Move Track Up (Closer to Foreground)"
+                    title={t('timeline.trackUpTitle')}
                     data-testid={`btn-track-up-${track.id}`}
                   >
                     <ArrowUp size={10} />
@@ -1153,7 +1168,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                         .getState()
                         .reorderTrack(track.id, indexInProject + 1)
                     }
-                    title="Move Track Down (Towards Background)"
+                    title={t('timeline.trackDownTitle')}
                     data-testid={`btn-track-down-${track.id}`}
                   >
                     <ArrowDown size={10} />
@@ -1165,7 +1180,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                     onClick={() =>
                       useProjectStore.getState().removeTrack(track.id)
                     }
-                    title="Delete Track"
+                    title={t('timeline.trackDeleteTitle')}
                     data-testid={`btn-track-delete-${track.id}`}
                   >
                     <Trash2 size={10} />
@@ -1302,7 +1317,10 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                     }}
                   >
                     ↻ {ap.name} (
-                    {lr.releaseMode === 'completeCycle' ? 'Cycle' : 'Dynamic'})
+                    {lr.releaseMode === 'completeCycle'
+                      ? t('timeline.loopCycle')
+                      : t('timeline.loopDynamic')}
+                    )
                   </div>
                 );
               })}
@@ -1322,7 +1340,10 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                         useUIStore.getState().selectActionPoint(null);
                       }
                     }}
-                    title={`${ap.name} @ ${ap.time.toFixed(2)}s (Click to inspect & snap playhead, Drag to move, Double-click to remove)`}
+                    title={t('timeline.apMarkerTitle', {
+                      name: ap.name,
+                      time: ap.time.toFixed(2),
+                    })}
                     style={{
                       position: 'absolute',
                       left: ap.time * pxPerSec - 7,
@@ -1409,7 +1430,10 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                           color: 'var(--text-secondary)',
                         }}
                       >
-                        {track.name} ({childClips.length} clips)
+                        {t('timeline.folderClipsCount', {
+                          name: track.name,
+                          count: childClips.length,
+                        })}
                       </div>
                     )}
                   </div>
@@ -1452,7 +1476,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
 
                     if (clip.kind === 'object') {
                       const obj = project.objects[clip.objectId];
-                      label = obj?.name ?? 'Object Clip';
+                      label = obj?.name ?? t('inspector.objClip.fallbackName');
                       iconNode = <Layers size={11} color="#38bdf8" />;
                       bgStyle = isLinkedToSelectedObj
                         ? 'rgba(2, 132, 199, 0.38)'
@@ -1478,7 +1502,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                       borderColor = isTo ? '#c084fc' : '#2dd4bf';
                     } else if (clip.kind === 'camera') {
                       const cam = project.cameras[clip.cameraId];
-                      label = `${cam?.name ?? 'Camera'} (${clip.transitionIn.type})`;
+                      label = `${cam?.name ?? t('inspector.cam.badge')} (${translateTransitionType(locale, clip.transitionIn.type)})`;
                       iconNode = <Video size={11} color="#818cf8" />;
                       bgStyle = isClipSelected
                         ? 'rgba(79, 70, 229, 0.44)'
@@ -1486,7 +1510,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                       borderColor = '#818cf8';
                     } else if (clip.kind === 'audio') {
                       const asset = project.assets[clip.assetId];
-                      label = `${asset?.name ?? 'Audio'} (${clip.gain.toFixed(2)}x)`;
+                      label = `${asset?.name ?? t('inspector.audio.fallbackName')} (${clip.gain.toFixed(2)}x)`;
                       iconNode = <Volume2 size={11} color="#34d399" />;
                       bgStyle = isClipSelected
                         ? 'rgba(5, 150, 105, 0.36)'
@@ -1553,6 +1577,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                             peaks: cachedAudio?.peaks ?? [],
                             audible,
                             isOffline: audioAssetOffline,
+                            offlineLabel: t('common.mediaOffline'),
                           })}
 
                         {/* Left Trim Handle */}
@@ -1638,7 +1663,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                               flexShrink: 0,
                               zIndex: 2,
                             }}
-                            title="Method ①: Loops until next Action Point is released"
+                            title={t('timeline.loopUntilApTitle')}
                           >
                             ∞AP
                           </span>
@@ -1657,7 +1682,10 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                                 flexShrink: 0,
                                 zIndex: 2,
                               }}
-                              title={`Multi-Target (${clip.targetObjectIds.length}) · Stagger ${clip.staggerSeconds}s`}
+                              title={t('timeline.multiTargetTitle', {
+                                count: clip.targetObjectIds.length,
+                                stagger: clip.staggerSeconds,
+                              })}
                             >
                               ×{clip.targetObjectIds.length}
                             </span>
@@ -1701,7 +1729,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                                 .getState()
                                 .setExpandedClipId(isExpanded ? null : clip.id);
                             }}
-                            title="Expand Keyframes & Bezier Curve Graph Editor"
+                            title={t('timeline.expandDrawerTitle')}
                             data-testid={`btn-expand-clip-${clip.id}`}
                           >
                             <Sliders size={10} />
@@ -1812,7 +1840,8 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                 >
                   {ANIMATABLE_PROPERTIES.map((p) => (
                     <option key={p.path} value={p.path}>
-                      {p.group}: {p.label}
+                      {translateAnimGroup(locale, p.group)}:{' '}
+                      {translateAnimProp(locale, p.path, p.label)}
                     </option>
                   ))}
                 </select>
@@ -1832,13 +1861,13 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                   data-testid="btn-drawer-add-channel"
                 >
                   <Plus size={11} />
-                  <span>Channel</span>
+                  <span>{t('timeline.addChannel')}</span>
                 </button>
                 <button
                   className="slv-btn slv-btn-icon"
                   style={{ height: 22, minWidth: 22 }}
                   onClick={() => useUIStore.getState().setExpandedClipId(null)}
-                  title="Close Keyframe & Graph Drawer"
+                  title={t('timeline.closeDrawerTitle')}
                   data-testid="btn-close-keyframe-drawer"
                 >
                   <X size={12} />
@@ -1881,7 +1910,9 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                           )
                       }
                     >
-                      {propMeta?.label ?? ch.property}
+                      {propMeta
+                        ? translateAnimProp(locale, propMeta.path, propMeta.label)
+                        : ch.property}
                     </button>
 
                     {/* Normalized [0..1] Keyframe Track Bar */}
@@ -1933,7 +1964,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                           .getState()
                           .setSelectedKeyframe(ch.property, newKfId);
                       }}
-                      title="Double-click bar to insert keyframe at offset"
+                      title={t('timeline.kfTrackDblClick')}
                       data-testid={`kf-track-${ch.property}`}
                     >
                       {ch.keyframes.map((kf) => {
@@ -1953,7 +1984,10 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                                   .parentElement as HTMLDivElement | null,
                               )
                             }
-                            title={`Offset ${(kf.offset * 100).toFixed(0)}% · Value: ${kf.value}`}
+                            title={t('timeline.kfDiamondTitle', {
+                              pct: (kf.offset * 100).toFixed(0),
+                              value: String(kf.value),
+                            })}
                             style={{
                               position: 'absolute',
                               left: `${(kf.offset * 100).toFixed(2)}%`,
@@ -2014,7 +2048,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                           .getState()
                           .setSelectedKeyframe(ch.property, kfId);
                       }}
-                      title="Insert / Update Keyframe at Current Playhead"
+                      title={t('timeline.kfUpsertTitle')}
                       data-testid={`btn-add-kf-${ch.property}`}
                     >
                       <Diamond size={10} />
@@ -2032,7 +2066,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                             ch.property,
                           )
                       }
-                      title="Remove Channel"
+                      title={t('timeline.removeChannelTitle')}
                       data-testid={`btn-remove-channel-${ch.property}`}
                     >
                       <Trash2 size={10} />
@@ -2055,7 +2089,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
               >
                 <div style={{ width: 120 }}>
                   <ScrubNumberInput
-                    label="Offset"
+                    label={t('timeline.kfOffset')}
                     value={Math.round(activeDrawerKeyframe.offset * 100)}
                     min={0}
                     max={100}
@@ -2098,7 +2132,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                 ) : (
                   <div style={{ width: 145 }}>
                     <ScrubNumberInput
-                      label="Value"
+                      label={t('timeline.kfValue')}
                       value={Number(activeDrawerKeyframe.value) || 0}
                       step={
                         ANIMATABLE_PROPERTIES.find(
@@ -2149,7 +2183,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                         }
                         data-testid="checkbox-kf-from-current"
                       />
-                      <span>Dynamic Current Start</span>
+                      <span>{t('timeline.kfDynamicStart')}</span>
                     </label>
                   )}
 
@@ -2169,7 +2203,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                   data-testid="btn-delete-selected-kf"
                 >
                   <Trash2 size={11} />
-                  <span>Delete KF</span>
+                  <span>{t('timeline.deleteKf')}</span>
                 </button>
               </div>
             )}

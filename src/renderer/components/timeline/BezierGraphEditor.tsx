@@ -14,6 +14,7 @@ import {
 import { ScrubNumberInput } from '@renderer/components/common/ScrubNumberInput';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { useUIStore } from '@renderer/store/uiStore';
+import { TranslationKey, useI18n } from '@renderer/i18n';
 
 export interface BezierGraphEditorProps {
   easing: BezierEasingSpec;
@@ -22,14 +23,14 @@ export interface BezierGraphEditorProps {
 
 const PRESET_LIST: Array<{
   id: Exclude<BezierEasingSpec['preset'], 'custom'>;
-  label: string;
+  labelKey: TranslationKey;
 }> = [
-  { id: 'linear', label: 'Linear' },
-  { id: 'easeInOut', label: 'Ease In-Out' },
-  { id: 'easeOut', label: 'Ease Out' },
-  { id: 'easeIn', label: 'Ease In' },
-  { id: 'spring', label: 'Spring' },
-  { id: 'bounce', label: 'Bounce' },
+  { id: 'linear', labelKey: 'bezier.linear' },
+  { id: 'easeInOut', labelKey: 'bezier.easeInOut' },
+  { id: 'easeOut', labelKey: 'bezier.easeOut' },
+  { id: 'easeIn', labelKey: 'bezier.easeIn' },
+  { id: 'spring', labelKey: 'bezier.spring' },
+  { id: 'bounce', labelKey: 'bezier.bounce' },
 ];
 
 const SVG_W = 196;
@@ -50,6 +51,7 @@ export const BezierGraphEditor: React.FC<BezierGraphEditorProps> = ({
   easing,
   onChange,
 }) => {
+  const { t } = useI18n();
   const svgRef = useRef<SVGSVGElement | null>(null);
 
   const samplePoints: string[] = [];
@@ -260,7 +262,7 @@ export const BezierGraphEditor: React.FC<BezierGraphEditorProps> = ({
               onClick={() => onChange(createEasingFromPreset(p.id))}
               data-testid={`btn-easing-preset-${p.id}`}
             >
-              {p.label}
+              {t(p.labelKey)}
             </button>
           ))}
         </div>
@@ -320,7 +322,7 @@ export const BezierGraphEditor: React.FC<BezierGraphEditorProps> = ({
           <button
             className="slv-btn"
             style={{ flex: 1, height: 22, padding: '0 6px', fontSize: 10 }}
-            title="Save Easing Curve to Easing Presets"
+            title={t('bezier.saveTitle')}
             onClick={() => {
               const label = `Easing (${easing.x1.toFixed(2)}, ${easing.y1.toFixed(2)}, ${easing.x2.toFixed(2)}, ${easing.y2.toFixed(2)})`;
               const saved = useProjectStore
@@ -328,17 +330,19 @@ export const BezierGraphEditor: React.FC<BezierGraphEditorProps> = ({
                 .saveCustomEasingPreset(label, easing);
               useUIStore
                 .getState()
-                .setStatusMessage(`Saved easing preset "${saved.name}"`);
+                .setStatusMessage(
+                  t('status.easingSaved', { name: saved.name }),
+                );
             }}
             data-testid="btn-bezier-save-preset"
           >
             <Sparkles size={10} />
-            <span>Save</span>
+            <span>{t('common.save')}</span>
           </button>
           <button
             className="slv-btn slv-btn-icon"
             style={{ height: 22, minWidth: 24, padding: 0 }}
-            title="Export Easing Curve as JSON"
+            title={t('bezier.exportTitle')}
             onClick={() => {
               if (!window.slivieApi) return;
               const prs = createCustomEasingPreset(
@@ -358,7 +362,7 @@ export const BezierGraphEditor: React.FC<BezierGraphEditorProps> = ({
                     useUIStore
                       .getState()
                       .setStatusMessage(
-                        `Exported easing JSON: ${res.filePath}`,
+                        t('status.easingExported', { path: res.filePath }),
                       );
                   }
                 });
@@ -370,7 +374,7 @@ export const BezierGraphEditor: React.FC<BezierGraphEditorProps> = ({
           <button
             className="slv-btn slv-btn-icon"
             style={{ height: 22, minWidth: 24, padding: 0 }}
-            title="Import Easing Curve from JSON"
+            title={t('bezier.importTitle')}
             onClick={() => {
               if (!window.slivieApi) return;
               void window.slivieApi.importJsonPresetFile().then((res) => {
@@ -385,15 +389,17 @@ export const BezierGraphEditor: React.FC<BezierGraphEditorProps> = ({
                     useUIStore
                       .getState()
                       .setStatusMessage(
-                        `Applied imported easing "${parsed.easingPresets[0].name}"`,
+                        t('status.easingImported', {
+                          name: parsed.easingPresets[0].name,
+                        }),
                       );
                   }
                 } catch (err) {
-                  useUIStore
-                    .getState()
-                    .setStatusMessage(
-                      `Easing import failed: ${err instanceof Error ? err.message : String(err)}`,
-                    );
+                  useUIStore.getState().setStatusMessage(
+                    t('status.easingImportFailed', {
+                      error: err instanceof Error ? err.message : String(err),
+                    }),
+                  );
                 }
               });
             }}

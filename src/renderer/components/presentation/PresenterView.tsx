@@ -33,6 +33,7 @@ import {
   dispatchPresentationCommand,
   endPresentationSession,
 } from '@renderer/store/windowSync';
+import { TranslationKey, useI18n } from '@renderer/i18n';
 
 function formatElapsedTimer(totalSeconds: number): string {
   const clamped = Math.max(0, Math.floor(totalSeconds));
@@ -46,13 +47,14 @@ function formatElapsedTimer(totalSeconds: number): string {
   return `${pad(mins)}:${pad(secs)}`;
 }
 
-const LASER_COLORS = [
-  { label: 'Red Laser', value: '#ff2a3c' },
-  { label: 'Green Laser', value: '#22c55e' },
-  { label: 'Cyan Laser', value: '#38bdf8' },
+const LASER_COLORS: Array<{ labelKey: TranslationKey; value: string }> = [
+  { labelKey: 'presenter.laserRed', value: '#ff2a3c' },
+  { labelKey: 'presenter.laserGreen', value: '#22c55e' },
+  { labelKey: 'presenter.laserCyan', value: '#38bdf8' },
 ];
 
 export const PresenterView: React.FC = () => {
+  const { t } = useI18n();
   const project = useProjectStore((s) => s.project);
   const assetStatuses = useProjectStore((s) => s.assetStatuses);
 
@@ -354,50 +356,62 @@ export const PresenterView: React.FC = () => {
 
   const statusMeta = (() => {
     if (blackout) {
-      return { text: 'BLACKOUT', tone: 'danger' as const };
+      return { text: t('presenter.status.blackout'), tone: 'danger' as const };
     }
     switch (playback.status) {
       case 'playing':
-        return { text: 'PLAYING 1.0x', tone: 'live' as const };
+        return { text: t('presenter.status.playing'), tone: 'live' as const };
       case 'fast_forward':
         return {
-          text: `FAST-FORWARD ${playback.speedMultiplier.toFixed(1).replace(/\.0$/, '')}x`,
+          text: t('presenter.status.ff', {
+            speed: playback.speedMultiplier.toFixed(1).replace(/\.0$/, ''),
+          }),
           tone: 'warn' as const,
         };
       case 'reverse':
         return {
-          text: `REVERSE ${playback.speedMultiplier.toFixed(1).replace(/\.0$/, '')}x`,
+          text: t('presenter.status.rev', {
+            speed: playback.speedMultiplier.toFixed(1).replace(/\.0$/, ''),
+          }),
           tone: 'warn' as const,
         };
       case 'waiting_at_ap': {
         const apName =
           project.actionPoints.find((a) => a.id === playback.waitingApId)
             ?.name ?? 'AP';
-        return { text: `WAITING · ${apName}`, tone: 'accent' as const };
+        return {
+          text: t('presenter.status.waiting', { name: apName }),
+          tone: 'accent' as const,
+        };
       }
       case 'releasing_cycle':
-        return { text: 'COMPLETING LOOP CYCLE', tone: 'accent' as const };
+        return {
+          text: t('presenter.status.releasingCycle'),
+          tone: 'accent' as const,
+        };
       case 'paused':
-        return { text: 'PAUSED', tone: 'muted' as const };
+        return { text: t('presenter.status.paused'), tone: 'muted' as const };
       case 'ended':
-        return { text: 'ENDED', tone: 'muted' as const };
+        return { text: t('presenter.status.ended'), tone: 'muted' as const };
     }
   })();
 
   const nextButtonLabel = (() => {
     switch (playback.status) {
       case 'waiting_at_ap':
-        return 'Release AP (1x)';
+        return t('presenter.nextBtn.releaseAp');
       case 'playing':
-        return `Fast-Forward (${project.settings.fastForwardMultiplier}x)`;
+        return t('presenter.nextBtn.ff', {
+          speed: project.settings.fastForwardMultiplier,
+        });
       case 'fast_forward':
-        return 'Skip to Next AP';
+        return t('presenter.nextBtn.skip');
       case 'reverse':
-        return 'Resume Forward';
+        return t('presenter.nextBtn.resumeForward');
       case 'paused':
-        return 'Resume / Next';
+        return t('presenter.nextBtn.resumeNext');
       default:
-        return 'Next';
+        return t('presenter.nextBtn.next');
     }
   })();
 
@@ -443,7 +457,9 @@ export const PresenterView: React.FC = () => {
               dispatchPresentationCommand({ kind: 'toggleTimerVisible' })
             }
             title={
-              timer.visible ? 'Hide Elapsed Timer' : 'Show Elapsed Timer'
+              timer.visible
+                ? t('presenter.timer.hide')
+                : t('presenter.timer.show')
             }
             data-testid="btn-presenter-timer-visibility"
           >
@@ -465,7 +481,11 @@ export const PresenterView: React.FC = () => {
                 onClick={() =>
                   dispatchPresentationCommand({ kind: 'toggleTimerRunning' })
                 }
-                title={timer.running ? 'Pause Timer' : 'Resume Timer'}
+                title={
+                  timer.running
+                    ? t('presenter.timer.pause')
+                    : t('presenter.timer.resume')
+                }
                 data-testid="btn-presenter-timer-toggle"
               >
                 {timer.running ? <Pause size={12} /> : <Play size={12} />}
@@ -475,7 +495,7 @@ export const PresenterView: React.FC = () => {
                 onClick={() =>
                   dispatchPresentationCommand({ kind: 'resetTimer' })
                 }
-                title="Reset Timer to 00:00"
+                title={t('presenter.timer.reset')}
                 data-testid="btn-presenter-timer-reset"
               >
                 <RotateCcw size={12} />
@@ -499,12 +519,12 @@ export const PresenterView: React.FC = () => {
                   });
                 }
               }}
-              title="Audience Projection Display"
+              title={t('presenter.outputSelectTitle')}
               data-testid="select-presenter-audience-display"
             >
               {windowStatus.displays.map((d) => (
                 <option key={d.id} value={d.id}>
-                  Output: {d.label}
+                  {t('presenter.outputPrefix', { label: d.label })}
                 </option>
               ))}
             </select>
@@ -512,11 +532,11 @@ export const PresenterView: React.FC = () => {
           <button
             className="slv-btn"
             onClick={() => void window.slivieApi?.swapPresentationDisplays()}
-            title="Swap Audience and Presenter Displays"
+            title={t('presenter.swapTitle')}
             data-testid="btn-presenter-swap-displays"
           >
             <ArrowLeftRight size={13} />
-            <span>Swap</span>
+            <span>{t('common.swap')}</span>
           </button>
           <button
             className="slv-btn slv-btn-icon"
@@ -527,8 +547,8 @@ export const PresenterView: React.FC = () => {
             }
             title={
               windowStatus.audienceFullscreen
-                ? 'Windowed Audience Output'
-                : 'Fullscreen Audience Output'
+                ? t('presenter.windowedAudience')
+                : t('presenter.fullscreenAudience')
             }
             data-testid="btn-presenter-toggle-fullscreen"
           >
@@ -541,11 +561,11 @@ export const PresenterView: React.FC = () => {
           <button
             className="slv-btn slv-btn-danger"
             onClick={() => void endPresentationSession()}
-            title="End Presentation (Esc)"
+            title={t('toolbar.endShowTitle')}
             data-testid="btn-presenter-end"
           >
             <Square size={12} />
-            <span>End Show</span>
+            <span>{t('toolbar.endShow')}</span>
           </button>
         </div>
       </header>
@@ -558,10 +578,10 @@ export const PresenterView: React.FC = () => {
           data-testid="presenter-current-stage"
         >
           <div className="slv-presenter-panel-head">
-            <span>Current Projection (Live)</span>
+            <span>{t('presenter.currentLive')}</span>
             <span style={{ color: 'var(--text-secondary)', fontSize: 11 }}>
               {laser.enabled
-                ? 'Laser Active — Move cursor over preview to point'
+                ? t('presenter.laserHint')
                 : `${project.settings.width}×${project.settings.height}`}
             </span>
           </div>
@@ -594,7 +614,7 @@ export const PresenterView: React.FC = () => {
                   data-testid="presenter-blackout-banner"
                 >
                   <Moon size={16} />
-                  <span>AUDIENCE BLACKOUT ACTIVE (Press B to Restore)</span>
+                  <span>{t('presenter.blackoutBanner')}</span>
                 </div>
               )}
               {laser.enabled && laser.visible && (
@@ -621,10 +641,10 @@ export const PresenterView: React.FC = () => {
           >
             <div className="slv-presenter-panel-head">
               <span data-testid="presenter-next-label">
-                Next AP:{' '}
+                {t('presenter.nextApLabel')}{' '}
                 <strong>
                   {nextTarget.isEnd
-                    ? 'End of Presentation'
+                    ? t('presenter.endOfShow')
                     : `${nextTarget.label} (${nextTarget.apIndex}/${nextTarget.totalAps})`}
                 </strong>
               </span>
@@ -663,9 +683,11 @@ export const PresenterView: React.FC = () => {
             data-testid="presenter-ap-list"
           >
             <div className="slv-presenter-panel-head">
-              <span>Action Points ({sortedAps.length})</span>
+              <span>
+                {t('presenter.apListTitle', { count: sortedAps.length })}
+              </span>
               <span style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
-                Click to jump
+                {t('presenter.clickToJump')}
               </span>
             </div>
             <div className="slv-presenter-ap-scroll">
@@ -680,7 +702,9 @@ export const PresenterView: React.FC = () => {
                 }
                 data-testid="presenter-ap-item-start"
               >
-                <span className="slv-presenter-ap-name">Start</span>
+                <span className="slv-presenter-ap-name">
+                  {t('presenter.startItem')}
+                </span>
                 <span className="slv-presenter-ap-time">00:00.00</span>
               </button>
 
@@ -717,7 +741,9 @@ export const PresenterView: React.FC = () => {
                         {idx + 1}. {ap.name}
                       </span>
                       {ap.loopRegion?.enabled && (
-                        <span className="slv-badge slv-badge-glass">LOOP</span>
+                        <span className="slv-badge slv-badge-glass">
+                          {t('presenter.loopBadge')}
+                        </span>
                       )}
                       {isNext && (
                         <span
@@ -727,7 +753,7 @@ export const PresenterView: React.FC = () => {
                             color: '#fbbf24',
                           }}
                         >
-                          NEXT
+                          {t('presenter.nextBadge')}
                         </span>
                       )}
                     </span>
@@ -751,7 +777,9 @@ export const PresenterView: React.FC = () => {
                 }
                 data-testid="presenter-ap-item-end"
               >
-                <span className="slv-presenter-ap-name">End</span>
+                <span className="slv-presenter-ap-name">
+                  {t('presenter.endItem')}
+                </span>
                 <span className="slv-presenter-ap-time">{totalTimeStr}</span>
               </button>
             </div>
@@ -791,7 +819,10 @@ export const PresenterView: React.FC = () => {
                   data-ap-marker="true"
                   className={`slv-presenter-seek-ap ${isCurrent ? 'active' : ''}`}
                   style={{ left: `${pct}%` }}
-                  title={`${ap.name} (${ap.time.toFixed(2)}s) — Click to Jump`}
+                  title={t('presenter.apSeekTitle', {
+                    name: ap.name,
+                    time: ap.time.toFixed(2),
+                  })}
                   onClick={(ev) => {
                     ev.stopPropagation();
                     dispatchPresentationCommand({
@@ -817,11 +848,11 @@ export const PresenterView: React.FC = () => {
             <button
               className="slv-btn"
               onClick={() => dispatchPresentationCommand({ kind: 'prev' })}
-              title="Reverse to Previous AP / Rapid Press to Skip Earlier (← / Backspace)"
+              title={t('presenter.prevBtnTitle')}
               data-testid="btn-presenter-prev"
             >
               <ChevronLeft size={15} />
-              <span>Prev / Reverse</span>
+              <span>{t('presenter.prevBtn')}</span>
             </button>
 
             <button
@@ -829,7 +860,7 @@ export const PresenterView: React.FC = () => {
               onClick={() =>
                 dispatchPresentationCommand({ kind: 'togglePause' })
               }
-              title="Pause / Resume Video, Audio & Animation (Space)"
+              title={t('presenter.pauseBtnTitle')}
               data-testid="btn-presenter-pause"
             >
               {playback.status === 'paused' ? (
@@ -837,13 +868,17 @@ export const PresenterView: React.FC = () => {
               ) : (
                 <Pause size={14} />
               )}
-              <span>{playback.status === 'paused' ? 'Resume' : 'Pause'}</span>
+              <span>
+                {playback.status === 'paused'
+                  ? t('presenter.resumeBtn')
+                  : t('presenter.pauseBtn')}
+              </span>
             </button>
 
             <button
               className="slv-btn slv-btn-primary"
               onClick={() => dispatchPresentationCommand({ kind: 'next' })}
-              title="Next: Release AP -> 4x Fast-Forward -> Instant Skip to Next AP (→ / Enter)"
+              title={t('presenter.nextBtnTitle')}
               data-testid="btn-presenter-next"
             >
               {playback.status === 'fast_forward' ? (
@@ -863,11 +898,11 @@ export const PresenterView: React.FC = () => {
               onClick={() =>
                 dispatchPresentationCommand({ kind: 'toggleBlackout' })
               }
-              title="Toggle Audience Blackout Screen (B)"
+              title={t('presenter.blackoutBtnTitle')}
               data-testid="btn-presenter-blackout"
             >
               <Moon size={14} />
-              <span>Blackout (B)</span>
+              <span>{t('presenter.blackoutBtn')}</span>
             </button>
 
             <button
@@ -875,11 +910,11 @@ export const PresenterView: React.FC = () => {
               onClick={() =>
                 dispatchPresentationCommand({ kind: 'toggleLaser' })
               }
-              title="Toggle Synchronized Laser Pointer (L)"
+              title={t('presenter.laserBtnTitle')}
               data-testid="btn-presenter-laser"
             >
               <Crosshair size={14} />
-              <span>Laser (L)</span>
+              <span>{t('presenter.laserBtn')}</span>
             </button>
 
             {laser.enabled && (
@@ -892,7 +927,7 @@ export const PresenterView: React.FC = () => {
                       laser.color === c.value ? 'active' : ''
                     }`}
                     style={{ background: c.value }}
-                    title={c.label}
+                    title={t(c.labelKey)}
                     onClick={() =>
                       dispatchPresentationCommand({
                         kind: 'setLaserColor',

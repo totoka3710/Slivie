@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-13T11:20:15.031Z",
+  "generatedAt": "2026-12-13T12:41:44.910Z",
   "screenshotCount": 21,
   "reports": [
     {
@@ -7,7 +7,7 @@
       "innerWidth": 1280,
       "innerHeight": 720,
       "theme": "dark",
-      "checkedControls": 104,
+      "checkedControls": 105,
       "violations": []
     },
     {
@@ -15,7 +15,7 @@
       "innerWidth": 1280,
       "innerHeight": 720,
       "theme": "light",
-      "checkedControls": 104,
+      "checkedControls": 105,
       "violations": []
     },
     {
@@ -23,7 +23,7 @@
       "innerWidth": 1280,
       "innerHeight": 720,
       "theme": "light",
-      "checkedControls": 112,
+      "checkedControls": 113,
       "violations": []
     },
     {
@@ -31,7 +31,7 @@
       "innerWidth": 1280,
       "innerHeight": 720,
       "theme": "dark",
-      "checkedControls": 112,
+      "checkedControls": 113,
       "violations": []
     },
     {
@@ -39,7 +39,7 @@
       "innerWidth": 1280,
       "innerHeight": 720,
       "theme": "dark",
-      "checkedControls": 38,
+      "checkedControls": 39,
       "violations": []
     },
     {
@@ -47,7 +47,7 @@
       "innerWidth": 1280,
       "innerHeight": 720,
       "theme": "dark",
-      "checkedControls": 54,
+      "checkedControls": 55,
       "violations": []
     },
     {
@@ -71,7 +71,7 @@
       "innerWidth": 1920,
       "innerHeight": 1080,
       "theme": "dark",
-      "checkedControls": 108,
+      "checkedControls": 109,
       "violations": []
     },
     {
@@ -79,7 +79,7 @@
       "innerWidth": 1920,
       "innerHeight": 1080,
       "theme": "light",
-      "checkedControls": 108,
+      "checkedControls": 109,
       "violations": []
     },
     {
@@ -87,7 +87,7 @@
       "innerWidth": 1920,
       "innerHeight": 1080,
       "theme": "light",
-      "checkedControls": 116,
+      "checkedControls": 117,
       "violations": []
     },
     {
@@ -95,7 +95,7 @@
       "innerWidth": 1920,
       "innerHeight": 1080,
       "theme": "dark",
-      "checkedControls": 116,
+      "checkedControls": 117,
       "violations": []
     },
     {
@@ -103,7 +103,7 @@
       "innerWidth": 1920,
       "innerHeight": 1080,
       "theme": "dark",
-      "checkedControls": 38,
+      "checkedControls": 39,
       "violations": []
     },
     {
@@ -111,7 +111,7 @@
       "innerWidth": 1920,
       "innerHeight": 1080,
       "theme": "dark",
-      "checkedControls": 54,
+      "checkedControls": 55,
       "violations": []
     },
     {
@@ -119,7 +119,7 @@
       "innerWidth": 2560,
       "innerHeight": 1440,
       "theme": "dark",
-      "checkedControls": 117,
+      "checkedControls": 118,
       "violations": []
     },
     {
@@ -127,7 +127,7 @@
       "innerWidth": 2560,
       "innerHeight": 1440,
       "theme": "light",
-      "checkedControls": 117,
+      "checkedControls": 118,
       "violations": []
     },
     {
@@ -135,7 +135,7 @@
       "innerWidth": 2560,
       "innerHeight": 1440,
       "theme": "light",
-      "checkedControls": 125,
+      "checkedControls": 126,
       "violations": []
     },
     {
@@ -143,7 +143,7 @@
       "innerWidth": 2560,
       "innerHeight": 1440,
       "theme": "dark",
-      "checkedControls": 125,
+      "checkedControls": 126,
       "violations": []
     },
     {
@@ -151,7 +151,7 @@
       "innerWidth": 2560,
       "innerHeight": 1440,
       "theme": "dark",
-      "checkedControls": 38,
+      "checkedControls": 39,
       "violations": []
     },
     {
@@ -159,7 +159,7 @@
       "innerWidth": 2560,
       "innerHeight": 1440,
       "theme": "dark",
-      "checkedControls": 54,
+      "checkedControls": 55,
       "violations": []
     },
     {

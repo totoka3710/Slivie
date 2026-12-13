@@ -39,6 +39,7 @@ import {
 } from '@renderer/engine/vector/VectorEngine';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { useUIStore } from '@renderer/store/uiStore';
+import { useI18n } from '@renderer/i18n';
 
 export interface VectorVertexOverlayProps {
   shape: ShapeObject;
@@ -67,6 +68,7 @@ export const VectorVertexOverlay: React.FC<VectorVertexOverlayProps> = ({
   toScreen,
   clientToCanvas,
 }) => {
+  const { t } = useI18n();
   const selectedVertex = useUIStore((s) => s.selectedVertex);
 
   const activePath: BezierPathData = useMemo(
@@ -465,7 +467,7 @@ export const VectorVertexOverlay: React.FC<VectorVertexOverlayProps> = ({
         >
           <Spline size={12} />
           <span>
-            Vertex Edit ({activePath.vertices.length} pts)
+            {t('vertex.barTitle', { count: activePath.vertices.length })}
           </span>
         </span>
         <button
@@ -479,11 +481,11 @@ export const VectorVertexOverlay: React.FC<VectorVertexOverlayProps> = ({
             );
             useProjectStore.getState().updateShapeBezierPath(shape.id, next);
           }}
-          title="Toggle Smooth Bezier / Sharp Corner on Selected Vertex"
+          title={t('vertex.smoothTitle')}
           data-testid="btn-vertex-toggle-smooth"
         >
           <CornerDownRight size={11} />
-          <span>Smooth</span>
+          <span>{t('vertex.smooth')}</span>
         </button>
         <button
           className="slv-btn"
@@ -501,11 +503,11 @@ export const VectorVertexOverlay: React.FC<VectorVertexOverlayProps> = ({
               vertexIndex: activeVertIdx + 1,
             });
           }}
-          title="Insert Vertex at Midpoint of Next Segment"
+          title={t('vertex.addPtTitle')}
           data-testid="btn-vertex-insert"
         >
           <Plus size={11} />
-          <span>+Pt</span>
+          <span>{t('vertex.addPt')}</span>
         </button>
         <button
           className="slv-btn"
@@ -522,7 +524,7 @@ export const VectorVertexOverlay: React.FC<VectorVertexOverlayProps> = ({
               vertexIndex: Math.max(0, activeVertIdx - 1),
             });
           }}
-          title="Delete Selected Vertex"
+          title={t('vertex.deletePtTitle')}
           data-testid="btn-vertex-delete"
         >
           <Trash2 size={11} />
@@ -536,11 +538,11 @@ export const VectorVertexOverlay: React.FC<VectorVertexOverlayProps> = ({
               closed: !activePath.closed,
             });
           }}
-          title="Toggle Closed / Open Vector Path"
+          title={t('vertex.toggleClosedTitle')}
           data-testid="btn-vertex-toggle-closed"
         >
           {activePath.closed ? <Lock size={11} /> : <Unlock size={11} />}
-          <span>{activePath.closed ? 'Closed' : 'Open'}</span>
+          <span>{activePath.closed ? t('vertex.closed') : t('vertex.open')}</span>
         </button>
         <button
           className="slv-btn slv-btn-primary"
@@ -549,7 +551,7 @@ export const VectorVertexOverlay: React.FC<VectorVertexOverlayProps> = ({
           data-testid="btn-vertex-done"
         >
           <Check size={11} />
-          <span>Done</span>
+          <span>{t('common.done')}</span>
         </button>
       </div>
     </div>

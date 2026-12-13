@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useUIStore } from '@renderer/store/uiStore';
 import { PptxNoticeSeverity } from '@shared/schema/pptxReport';
+import { useI18n } from '@renderer/i18n';
 
 type ReportTab = 'notices' | 'slides' | 'smartart';
 type SeverityFilter = 'all' | PptxNoticeSeverity;
@@ -29,6 +30,7 @@ function formatTimelineSeconds(sec: number): string {
 export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
   onClose,
 }) => {
+  const { t } = useI18n();
   const report = useUIStore((s) => s.lastPptxImportReport);
   const [activeTab, setActiveTab] = useState<ReportTab>('notices');
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('all');
@@ -72,7 +74,7 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
         data-testid="dialog-pptx-import-report"
       >
         <div className="slv-pane-header">
-          <span className="slv-pane-title">PPTX Import Conversion Report</span>
+          <span className="slv-pane-title">{t('pptxReport.title')}</span>
           <button
             className="slv-btn slv-btn-icon"
             onClick={onClose}
@@ -81,16 +83,14 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
             <X size={14} />
           </button>
         </div>
-        <div className="slv-modal-body">
-          No PowerPoint (.pptx) import report is available in this session yet.
-        </div>
+        <div className="slv-modal-body">{t('pptxReport.empty')}</div>
         <div className="slv-modal-footer">
           <button
             className="slv-btn slv-btn-primary"
             onClick={onClose}
             data-testid="btn-done-pptx-report"
           >
-            Close
+            {t('common.close')}
           </button>
         </div>
       </div>
@@ -102,7 +102,10 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
     ui.setIsPlaying(false);
     ui.setCurrentTime(timeSec);
     ui.setStatusMessage(
-      `Jumped playhead to ${label} (${formatTimelineSeconds(timeSec)})`,
+      t('status.seekedTo', {
+        label,
+        time: formatTimelineSeconds(timeSec),
+      }),
     );
   };
 
@@ -118,13 +121,13 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <FileCheck2 size={15} color="var(--accent)" />
           <span className="slv-pane-title">
-            PPTX Import Conversion Report — {report.sourceFileName}
+            {t('pptxReport.titleWithFile', { file: report.sourceFileName })}
           </span>
         </div>
         <button
           className="slv-btn slv-btn-icon"
           onClick={onClose}
-          title="Close Report"
+          title={t('pptxReport.closeTitle')}
           data-testid="btn-close-pptx-report"
         >
           <X size={14} />
@@ -164,7 +167,7 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
               }}
             >
               <Clock size={13} color="var(--accent)" />
-              <span>読み込みスライド数</span>
+              <span>{t('pptxReport.kpi.slides')}</span>
             </div>
             <div
               style={{ fontSize: 22, fontWeight: 700 }}
@@ -181,16 +184,18 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
               }}
             >
               <div data-testid="report-ap-count">
-                AP 停止: <strong>{report.actionPointCount}</strong> ({report.clickWaitSlideCount}{' '}
-                slides)
+                {t('pptxReport.kpi.apStop')}{' '}
+                <strong>{report.actionPointCount}</strong> (
+                {report.clickWaitSlideCount} {t('pptxReport.kpi.slidesUnit')})
               </div>
               <div data-testid="report-auto-advance-count">
-                自動進行 (<code>advClick=0</code>):{' '}
+                {t('pptxReport.kpi.autoAdvance')} (<code>advClick=0</code>):{' '}
                 <strong>{report.autoAdvanceSlideCount}</strong>
               </div>
               <div data-testid="report-total-duration">
-                総尺: {formatTimelineSeconds(report.totalDurationSeconds)} ({report.canvasWidth}×
-                {report.canvasHeight})
+                {t('pptxReport.kpi.totalDuration')}{' '}
+                {formatTimelineSeconds(report.totalDurationSeconds)} (
+                {report.canvasWidth}×{report.canvasHeight})
               </div>
             </div>
           </div>
@@ -215,7 +220,7 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
               }}
             >
               <GitMerge size={13} color="#c084fc" />
-              <span>統合 Morph オブジェクト</span>
+              <span>{t('pptxReport.kpi.morphObjects')}</span>
             </div>
             <div
               style={{ fontSize: 22, fontWeight: 700, color: '#c084fc' }}
@@ -232,14 +237,16 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
               }}
             >
               <div>
-                Morph 遷移スライド: <strong>{report.morphTransitionSlideCount}</strong>
+                {t('pptxReport.kpi.morphSlides')}{' '}
+                <strong>{report.morphTransitionSlideCount}</strong>
               </div>
               <div>
-                生成 <code>To</code> アニメーション:{' '}
+                {t('pptxReport.kpi.generatedTo')}{' '}
                 <strong>{report.morphAnimationClipCount}</strong>
               </div>
               <div>
-                <code>p:timing</code> 効果: <strong>{report.timingAnimationClipCount}</strong>
+                {t('pptxReport.kpi.timingFx')}{' '}
+                <strong>{report.timingAnimationClipCount}</strong>
               </div>
             </div>
           </div>
@@ -264,7 +271,7 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
               }}
             >
               <Network size={13} color="#34d399" />
-              <span>SmartArt 分解数</span>
+              <span>{t('pptxReport.kpi.smartArt')}</span>
             </div>
             <div
               style={{ fontSize: 22, fontWeight: 700, color: '#34d399' }}
@@ -281,10 +288,10 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
               }}
             >
               <div data-testid="report-smartart-element-count">
-                分解生成オブジェクト:{' '}
+                {t('pptxReport.kpi.smartArtElements')}{' '}
                 <strong>{report.decomposedSmartArtElementCount}</strong>
               </div>
-              <div>個別編集可能な図形・テキスト・接続線へ展開</div>
+              <div>{t('pptxReport.kpi.smartArtDesc')}</div>
             </div>
           </div>
 
@@ -309,7 +316,7 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
               }}
             >
               <Layers size={13} color="#fbbf24" />
-              <span>生成要素 ＆ 変換通知</span>
+              <span>{t('pptxReport.kpi.elementsNotices')}</span>
             </div>
             <div style={{ fontSize: 22, fontWeight: 700 }}>
               {report.totalSceneObjectCount}
@@ -323,11 +330,15 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
               }}
             >
               <div>
-                アセット: <strong>{report.totalAssetCount}</strong> / 音声クリップ:{' '}
+                {t('pptxReport.kpi.assets')}{' '}
+                <strong>{report.totalAssetCount}</strong> /{' '}
+                {t('pptxReport.kpi.audioClips')}{' '}
                 <strong>{report.audioClipCount}</strong>
               </div>
               <div data-testid="report-approx-unsupported-counts">
-                近似変換: <strong>{report.approximatedCount}</strong> / 未対応:{' '}
+                {t('pptxReport.kpi.approx')}{' '}
+                <strong>{report.approximatedCount}</strong> /{' '}
+                {t('pptxReport.kpi.unsupported')}{' '}
                 <strong>{report.unsupportedCount}</strong>
               </div>
             </div>
@@ -348,7 +359,7 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
           }}
         >
           <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-            Objects:
+            {t('pptxReport.objectsLabel')}
           </span>
           {Object.entries(report.objectCountsByType).map(([type, count]) => (
             <span key={type} className="slv-badge slv-badge-glass">
@@ -364,7 +375,7 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
                   marginLeft: 8,
                 }}
               >
-                Media:
+                {t('pptxReport.mediaLabel')}
               </span>
               {Object.entries(report.mediaCountsByExtension).map(([ext, count]) => (
                 <span key={ext} className="slv-badge slv-badge-online">
@@ -386,14 +397,14 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
               onClick={() => setActiveTab('notices')}
               data-testid="tab-report-notices"
             >
-              近似変換・未対応要素一覧 ({report.notices.length})
+              {t('pptxReport.tab.notices', { count: report.notices.length })}
             </button>
             <button
               className={`slv-btn ${activeTab === 'slides' ? 'active' : ''}`}
               onClick={() => setActiveTab('slides')}
               data-testid="tab-report-slides"
             >
-              スライド＆タイムライン展開 ({report.slides.length})
+              {t('pptxReport.tab.slides', { count: report.slides.length })}
             </button>
             {report.smartArtSummaries.length > 0 && (
               <button
@@ -401,7 +412,9 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
                 onClick={() => setActiveTab('smartart')}
                 data-testid="tab-report-smartart"
               >
-                SmartArt 分解詳細 ({report.smartArtSummaries.length})
+                {t('pptxReport.tab.smartart', {
+                  count: report.smartArtSummaries.length,
+                })}
               </button>
             )}
           </div>
@@ -417,7 +430,7 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
             <Search size={13} color="var(--text-muted)" />
             <input
               className="slv-input"
-              placeholder="Filter slide, element, feature..."
+              placeholder={t('pptxReport.searchPlaceholder')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               data-testid="input-report-search"
@@ -431,10 +444,20 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {(
                 [
-                  ['all', `すべて (${report.notices.length})`],
-                  ['approximated', `近似変換 (${report.approximatedCount})`],
-                  ['unsupported', `未対応・スキップ (${report.unsupportedCount})`],
-                  ['info', `変換情報 (${infoCount})`],
+                  ['all', t('pptxReport.filter.all', { count: report.notices.length })],
+                  [
+                    'approximated',
+                    t('pptxReport.filter.approximated', {
+                      count: report.approximatedCount,
+                    }),
+                  ],
+                  [
+                    'unsupported',
+                    t('pptxReport.filter.unsupported', {
+                      count: report.unsupportedCount,
+                    }),
+                  ],
+                  ['info', t('pptxReport.filter.info', { count: infoCount })],
                 ] as Array<[SeverityFilter, string]>
               ).map(([sev, label]) => (
                 <button
@@ -474,8 +497,8 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
                   <CheckCircle2 size={15} color="var(--success)" />
                   <span>
                     {report.notices.length === 0
-                      ? '近似変換・未対応要素はありません（すべての要素がネイティブ変換されました）。'
-                      : '現在のフィルタ条件に一致する項目はありません。'}
+                      ? t('pptxReport.noticesEmptyNative')
+                      : t('pptxReport.noticesEmptyFilter')}
                   </span>
                 </div>
               ) : (
@@ -488,10 +511,10 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
                         : 'slv-badge-online';
                   const sevLabel =
                     item.severity === 'unsupported'
-                      ? '未対応'
+                      ? t('pptxReport.sev.unsupported')
                       : item.severity === 'approximated'
-                        ? '近似変換'
-                        : '情報';
+                        ? t('pptxReport.sev.approximated')
+                        : t('pptxReport.sev.info');
 
                   return (
                     <div
@@ -520,7 +543,7 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
                             {sevLabel}
                           </span>
                           <span className="slv-badge slv-badge-glass">
-                            Slide {item.slideNumber}
+                            {t('pptxReport.slideNum', { num: item.slideNumber })}
                           </span>
                           <strong style={{ fontSize: 12 }}>
                             {item.elementName}
@@ -550,10 +573,10 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
                         onClick={() =>
                           handleSeekToTime(
                             item.timelineTime,
-                            `Slide ${item.slideNumber}`,
+                            t('pptxReport.slideNum', { num: item.slideNumber }),
                           )
                         }
-                        title="Seek Timeline Playhead to This Slide"
+                        title={t('pptxReport.seekSlideTitle')}
                       >
                         <Play size={11} />
                         <span>{formatTimelineSeconds(item.timelineTime)}</span>
@@ -593,14 +616,14 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
                     borderBottom: '1px solid var(--border-subtle)',
                   }}
                 >
-                  <th style={{ padding: '6px 10px' }}>Slide</th>
-                  <th style={{ padding: '6px 10px' }}>Timeline Range</th>
-                  <th style={{ padding: '6px 10px' }}>Transition</th>
-                  <th style={{ padding: '6px 10px' }}>Progression</th>
-                  <th style={{ padding: '6px 10px' }}>Morph Unified</th>
-                  <th style={{ padding: '6px 10px' }}>New Objects</th>
-                  <th style={{ padding: '6px 10px' }}>Audio / Anims</th>
-                  <th style={{ padding: '6px 10px' }}>Jump</th>
+                  <th style={{ padding: '6px 10px' }}>{t('pptxReport.col.slide')}</th>
+                  <th style={{ padding: '6px 10px' }}>{t('pptxReport.col.range')}</th>
+                  <th style={{ padding: '6px 10px' }}>{t('pptxReport.col.transition')}</th>
+                  <th style={{ padding: '6px 10px' }}>{t('pptxReport.col.progression')}</th>
+                  <th style={{ padding: '6px 10px' }}>{t('pptxReport.col.morph')}</th>
+                  <th style={{ padding: '6px 10px' }}>{t('pptxReport.col.newObjects')}</th>
+                  <th style={{ padding: '6px 10px' }}>{t('pptxReport.col.audioAnims')}</th>
+                  <th style={{ padding: '6px 10px' }}>{t('pptxReport.col.jump')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -627,17 +650,19 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
                           {s.transitionType} ({s.transitionDuration.toFixed(2)}s)
                         </span>
                       ) : (
-                        <span style={{ color: 'var(--text-muted)' }}>Cut</span>
+                        <span style={{ color: 'var(--text-muted)' }}>
+                          {t('pptxReport.cut')}
+                        </span>
                       )}
                     </td>
                     <td style={{ padding: '6px 10px' }}>
                       {s.autoAdvance ? (
                         <span className="slv-badge slv-badge-online">
-                          Auto (advClick=0)
+                          {t('pptxReport.autoAdvanceBadge')}
                         </span>
                       ) : (
                         <span className="slv-badge slv-badge-glass">
-                          AP Stop
+                          {t('pptxReport.apStopBadge')}
                         </span>
                       )}
                     </td>
@@ -687,13 +712,13 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
                         onClick={() =>
                           handleSeekToTime(
                             s.bodyStartTime,
-                            `Slide ${s.slideNumber}`,
+                            t('pptxReport.slideNum', { num: s.slideNumber }),
                           )
                         }
                         data-testid={`btn-report-seek-slide-${s.slideNumber}`}
                       >
                         <Play size={11} />
-                        <span>Seek</span>
+                        <span>{t('pptxReport.seekBtn')}</span>
                       </button>
                     </td>
                   </tr>
@@ -729,7 +754,7 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     <span className="slv-badge slv-badge-online">
-                      Slide {sa.slideNumber}
+                      {t('pptxReport.slideNum', { num: sa.slideNumber })}
                     </span>
                     <strong>{sa.diagramName}</strong>
                     <span className="slv-badge slv-badge-glass">
@@ -745,15 +770,21 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
                       marginTop: 3,
                     }}
                   >
-                    図形: <strong>{sa.generatedShapeCount}</strong> / テキスト:{' '}
-                    <strong>{sa.generatedTextCount}</strong> / 接続線・矢印:{' '}
+                    {t('pptxReport.saShapes')}{' '}
+                    <strong>{sa.generatedShapeCount}</strong> /{' '}
+                    {t('pptxReport.saTexts')}{' '}
+                    <strong>{sa.generatedTextCount}</strong> /{' '}
+                    {t('pptxReport.saConnectors')}{' '}
                     <strong>{sa.generatedConnectorCount}</strong>
                   </div>
                 </div>
                 <button
                   className="slv-btn"
                   onClick={() =>
-                    handleSeekToTime(sa.timelineTime, `Slide ${sa.slideNumber}`)
+                    handleSeekToTime(
+                      sa.timelineTime,
+                      t('pptxReport.slideNum', { num: sa.slideNumber }),
+                    )
                   }
                 >
                   <Play size={11} />
@@ -779,10 +810,7 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
           ) : (
             <Info size={13} color="var(--accent)" />
           )}
-          <span>
-            取り込まれた要素はすべて Slivie の連続タイムライン上に配置済みです。そのまま{' '}
-            <code>.slv</code> または <code>.slvz</code> パッケージとして保存・編集できます。
-          </span>
+          <span>{t('pptxReport.footerNote')}</span>
         </div>
       </div>
 
@@ -792,7 +820,7 @@ export const PptxImportReportModal: React.FC<{ onClose: () => void }> = ({
           onClick={onClose}
           data-testid="btn-done-pptx-report"
         >
-          OK / Start Editing
+          {t('pptxReport.startEditing')}
         </button>
       </div>
     </div>

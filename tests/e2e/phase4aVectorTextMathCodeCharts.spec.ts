@@ -286,7 +286,8 @@ test.describe('Phase 4A Electron App: Vector Ops (Vertex/Handles, 5 Booleans, St
     // 2. Add Offline MathJax LaTeX Object & verify rendered SVG pixels + error indicator
     await mainWin.getByTestId('btn-add-math').click();
     await expect(mainWin.getByTestId('section-math-advanced')).toBeVisible();
-    await expect(mainWin.getByTestId('badge-math-status')).toHaveText('VECTOR OK');
+    await expect(mainWin.getByTestId('badge-math-status')).toHaveAttribute('data-status', 'ok');
+    await expect(mainWin.getByTestId('badge-math-status')).toHaveText('正常 SVG');
     await mainWin
       .getByTestId('textarea-math-latex')
       .fill('\\mathbf{E = mc^2 + \\frac{a^2 + b^2}{c^2}}');
@@ -314,7 +315,8 @@ test.describe('Phase 4A Electron App: Vector Ops (Vertex/Handles, 5 Booleans, St
 
     // Invalid LaTeX displays SYNTAX ERR gracefully without crashing
     await mainWin.getByTestId('textarea-math-latex').fill('\\frac{1}');
-    await expect(mainWin.getByTestId('badge-math-status')).toHaveText('SYNTAX ERR');
+    await expect(mainWin.getByTestId('badge-math-status')).toHaveAttribute('data-status', 'error');
+    await expect(mainWin.getByTestId('badge-math-status')).toHaveText('構文エラー');
     await mainWin.getByTestId('btn-delete-selected').click();
 
     // 3. Add Code Block, test Language, Theme Switching (Dark+ -> GitHub Light), Line Numbers & Line Highlight

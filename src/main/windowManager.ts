@@ -11,10 +11,10 @@ import {
 import { resolvePresentationWindowPlan } from '@shared/presentation/displayLayout';
 
 const PANE_TITLES: Record<DetachablePaneId, string> = {
-  left: 'Slivie — Assets & Outliner',
-  inspector: 'Slivie — Inspector',
-  timeline: 'Slivie — Timeline',
-  'viewport-free': 'Slivie — Free 3D View (Dual Viewport)',
+  left: 'Slivie — アセット＆アウトライナー',
+  inspector: 'Slivie — インスペクタ',
+  timeline: 'Slivie — タイムライン',
+  'viewport-free': 'Slivie — 自由 3D ビュー',
 };
 
 const PANE_SIZES: Record<DetachablePaneId, { width: number; height: number }> = {
@@ -239,7 +239,7 @@ export class WindowManager {
         height: plan.audienceBounds.height,
         minWidth: 480,
         minHeight: 270,
-        title: 'Slivie — Presentation Output',
+        title: 'Slivie — 投影出力',
         backgroundColor: '#000000',
         autoHideMenuBar: true,
         fullscreen: plan.audienceFullscreen,
@@ -315,7 +315,7 @@ export class WindowManager {
       height: bounds.height,
       minWidth: 780,
       minHeight: 520,
-      title: 'Slivie — Presenter Tool',
+      title: 'Slivie — 発表者ツール',
       backgroundColor: '#0b0e14',
       autoHideMenuBar: true,
       webPreferences: {

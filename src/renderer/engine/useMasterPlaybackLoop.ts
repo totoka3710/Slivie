@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useProjectStore } from '@renderer/store/projectStore';
 import { useUIStore } from '@renderer/store/uiStore';
+import { t } from '@renderer/i18n';
 import { usePresentationStore } from '@renderer/store/presentationStore';
 import { stepPlaybackState } from './evaluator/TimelineEvaluator';
 import { derivePresentationAudioTransport } from './presentation/PresentationStateMachine';
@@ -180,11 +181,17 @@ export function useMasterPlaybackLoop(isMainWindow: boolean): void {
           (a) => a.id === nextEval.waitingApId,
         );
         if (ap) {
-          const loopLabel = ap.loopRegion?.enabled
-            ? `Looping [${ap.loopRegion.startTime.toFixed(2)}s..${ap.loopRegion.endTime.toFixed(2)}s]`
-            : `Waiting at ${ap.time.toFixed(2)}s`;
           uState.setStatusMessage(
-            `Rehearsal: ${ap.name} (${loopLabel}) — Press Enter / → or Release AP`,
+            ap.loopRegion?.enabled
+              ? t('status.rehearsalWaitingLoop', {
+                  apName: ap.name,
+                  start: ap.loopRegion.startTime.toFixed(2),
+                  end: ap.loopRegion.endTime.toFixed(2),
+                })
+              : t('status.rehearsalWaiting', {
+                  apName: ap.name,
+                  time: ap.time.toFixed(2),
+                }),
           );
         }
       }

@@ -27,8 +27,10 @@ import {
   dispatchPresentationCommand,
   endPresentationSession,
 } from '@renderer/store/windowSync';
+import { useI18n } from '@renderer/i18n';
 
 export const AudienceView: React.FC = () => {
+  const { t } = useI18n();
   const project = useProjectStore((s) => s.project);
   const assetStatuses = useProjectStore((s) => s.assetStatuses);
 
@@ -274,26 +276,30 @@ export const AudienceView: React.FC = () => {
   };
 
   const statusLabel = (() => {
-    if (blackout) return 'BLACKOUT';
+    if (blackout) return t('audience.status.blackout');
     switch (playback.status) {
       case 'playing':
-        return '1x PLAY';
+        return t('audience.status.playing');
       case 'fast_forward':
-        return `${playback.speedMultiplier.toFixed(1).replace(/\.0$/, '')}x FF`;
+        return t('audience.status.ff', {
+          speed: playback.speedMultiplier.toFixed(1).replace(/\.0$/, ''),
+        });
       case 'reverse':
-        return `${playback.speedMultiplier.toFixed(1).replace(/\.0$/, '')}x REV`;
+        return t('audience.status.rev', {
+          speed: playback.speedMultiplier.toFixed(1).replace(/\.0$/, ''),
+        });
       case 'waiting_at_ap': {
         const apName =
           project.actionPoints.find((a) => a.id === playback.waitingApId)?.name ??
           'AP';
-        return `WAIT · ${apName}`;
+        return t('audience.status.waiting', { name: apName });
       }
       case 'releasing_cycle':
-        return 'CYCLE EXIT';
+        return t('audience.status.releasingCycle');
       case 'paused':
-        return 'PAUSED';
+        return t('audience.status.paused');
       case 'ended':
-        return 'ENDED';
+        return t('audience.status.ended');
     }
   })();
 
@@ -369,7 +375,7 @@ export const AudienceView: React.FC = () => {
           <button
             className="slv-btn slv-btn-icon"
             onClick={() => dispatchPresentationCommand({ kind: 'prev' })}
-            title="Previous / Reverse (← / Backspace)"
+            title={t('audience.prevTitle')}
             data-testid="btn-audience-prev"
           >
             <ChevronLeft size={14} />
@@ -377,7 +383,7 @@ export const AudienceView: React.FC = () => {
           <button
             className="slv-btn slv-btn-icon"
             onClick={() => dispatchPresentationCommand({ kind: 'togglePause' })}
-            title="Pause / Resume (Space)"
+            title={t('audience.pauseTitle')}
             data-testid="btn-audience-pause"
           >
             {playback.status === 'paused' ? (
@@ -389,7 +395,7 @@ export const AudienceView: React.FC = () => {
           <button
             className="slv-btn slv-btn-icon"
             onClick={() => dispatchPresentationCommand({ kind: 'next' })}
-            title="Next / Fast-Forward / Skip (Click / → / Enter)"
+            title={t('audience.nextTitle')}
             data-testid="btn-audience-next"
           >
             <ChevronRight size={14} />
@@ -402,7 +408,7 @@ export const AudienceView: React.FC = () => {
             onClick={() =>
               dispatchPresentationCommand({ kind: 'toggleBlackout' })
             }
-            title="Toggle Blackout (B)"
+            title={t('audience.blackoutTitle')}
             data-testid="btn-audience-blackout"
           >
             <Moon size={13} />
@@ -410,7 +416,7 @@ export const AudienceView: React.FC = () => {
           <button
             className={`slv-btn slv-btn-icon ${laser.enabled ? 'active' : ''}`}
             onClick={() => dispatchPresentationCommand({ kind: 'toggleLaser' })}
-            title="Toggle Laser Pointer (L)"
+            title={t('audience.laserTitle')}
             data-testid="btn-audience-laser"
           >
             <Crosshair size={13} />
@@ -418,11 +424,11 @@ export const AudienceView: React.FC = () => {
           <button
             className={`slv-btn ${windowStatus.presenterOpen ? 'active' : ''}`}
             onClick={() => void window.slivieApi?.togglePresenterWindow()}
-            title="Toggle Presenter Tool Window (P)"
+            title={t('audience.presenterTitle')}
             data-testid="btn-audience-toggle-presenter"
           >
             <MonitorPlay size={13} />
-            <span>Presenter</span>
+            <span>{t('audience.presenterBtn')}</span>
           </button>
           <button
             className="slv-btn slv-btn-icon"
@@ -433,8 +439,8 @@ export const AudienceView: React.FC = () => {
             }
             title={
               windowStatus.audienceFullscreen
-                ? 'Exit Fullscreen'
-                : 'Enter Fullscreen'
+                ? t('audience.exitFullscreen')
+                : t('audience.enterFullscreen')
             }
             data-testid="btn-audience-fullscreen"
           >
@@ -447,7 +453,7 @@ export const AudienceView: React.FC = () => {
           <button
             className="slv-btn slv-btn-danger slv-btn-icon"
             onClick={() => void endPresentationSession()}
-            title="End Presentation (Esc)"
+            title={t('audience.exitTitle')}
             data-testid="btn-audience-exit"
           >
             <X size={13} />

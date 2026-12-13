@@ -50,6 +50,7 @@ import {
 import { createScriptRegistrationFromSource } from '@shared/script/scriptEngine';
 import { evaluateCameraStateAtTime } from '@renderer/engine/evaluator/TimelineEvaluator';
 import { resolveEffectiveObjectSpace } from '@shared/math/math3d';
+import { useI18n } from '@renderer/i18n';
 
 export interface LeftPaneProps {
   isFloatingWindow?: boolean;
@@ -58,6 +59,7 @@ export interface LeftPaneProps {
 export const LeftPane: React.FC<LeftPaneProps> = ({
   isFloatingWindow = false,
 }) => {
+  const { t } = useI18n();
   const project = useProjectStore((s) => s.project);
   const assetStatuses = useProjectStore((s) => s.assetStatuses);
   const userPresets = useProjectStore((s) => s.userPresets);
@@ -157,26 +159,30 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
     const res = await window.slivieApi.importJsonPresetFile();
     if (res.canceled) return;
     if (res.error || !res.jsonContent) {
-      useUIStore
-        .getState()
-        .setStatusMessage(`Preset import failed: ${res.error ?? 'Empty file'}`);
+      useUIStore.getState().setStatusMessage(
+        t('status.presetImportFailed', {
+          error: res.error ?? t('common.unknownError'),
+        }),
+      );
       return;
     }
     try {
       const summary = useProjectStore
         .getState()
         .importPresetJsonText(res.jsonContent);
-      useUIStore
-        .getState()
-        .setStatusMessage(
-          `Imported JSON presets: ${summary.materialCount} Glass, ${summary.easingCount} Easing, ${summary.animationCount} Animation`,
-        );
+      useUIStore.getState().setStatusMessage(
+        t('status.presetImported', {
+          material: summary.materialCount,
+          easing: summary.easingCount,
+          animation: summary.animationCount,
+        }),
+      );
     } catch (err) {
-      useUIStore
-        .getState()
-        .setStatusMessage(
-          `Invalid preset JSON: ${err instanceof Error ? err.message : String(err)}`,
-        );
+      useUIStore.getState().setStatusMessage(
+        t('status.presetInvalidJson', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
     }
   };
 
@@ -191,11 +197,13 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
     });
     if (res.canceled) return;
     if (res.error) {
-      useUIStore.getState().setStatusMessage(`Export failed: ${res.error}`);
+      useUIStore
+        .getState()
+        .setStatusMessage(t('status.presetExportFailed', { error: res.error }));
     } else if (res.filePath) {
       useUIStore
         .getState()
-        .setStatusMessage(`Exported preset JSON: ${res.filePath}`);
+        .setStatusMessage(t('status.presetExported', { path: res.filePath }));
     }
   };
 
@@ -219,7 +227,9 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
     }
     useUIStore
       .getState()
-      .setStatusMessage(`Loaded external script(s): ${loadedNames.join(', ')}`);
+      .setStatusMessage(
+        t('status.scriptsLoaded', { names: loadedNames.join(', ') }),
+      );
   };
 
   const renderTreeNodes = (
@@ -315,15 +325,18 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                   background: 'rgba(168, 85, 247, 0.28)',
                   color: '#e9d5ff',
                 }}
-                title="Targeted by Selected Animation Clip"
+                title={t('left.outliner.targetTitle')}
                 data-testid={`outliner-anim-target-${obj.id}`}
               >
-                Target
+                {t('left.outliner.targetBadge')}
               </span>
             )}
             {obj.material.glass.enabled && (
-              <span className="slv-badge slv-badge-glass" title="Liquid Glass Enabled">
-                Glass
+              <span
+                className="slv-badge slv-badge-glass"
+                title={t('left.outliner.glassTitle')}
+              >
+                {t('left.outliner.glassBadge')}
               </span>
             )}
             {obj.scriptEffects.some((e) => e.enabled) && (
@@ -333,7 +346,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                   background: 'rgba(167, 139, 250, 0.22)',
                   color: '#c4b5fd',
                 }}
-                title="External Script Effect Active"
+                title={t('left.outliner.scriptTitle')}
                 data-testid={`outliner-script-badge-${obj.id}`}
               >
                 FX
@@ -342,7 +355,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
             {obj.clipContent && (
               <span
                 className="slv-badge slv-badge-glass"
-                title="Clip Content Enabled"
+                title={t('left.outliner.clipTitle')}
               >
                 <Scissors size={9} />
               </span>
@@ -369,7 +382,11 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                   .getState()
                   .updateObjectMeta(obj.id, { visible: !obj.visible });
               }}
-              title={obj.visible ? 'Hide Object' : 'Show Object'}
+              title={
+                obj.visible
+                  ? t('left.outliner.hideObj')
+                  : t('left.outliner.showObj')
+              }
               data-testid={`btn-vis-${obj.id}`}
             >
               {obj.visible ? <Eye size={12} /> : <EyeOff size={12} />}
@@ -383,7 +400,11 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                   .getState()
                   .updateObjectMeta(obj.id, { locked: !obj.locked });
               }}
-              title={obj.locked ? 'Unlock Object' : 'Lock Object'}
+              title={
+                obj.locked
+                  ? t('left.outliner.unlockObj')
+                  : t('left.outliner.lockObj')
+              }
               data-testid={`btn-lock-${obj.id}`}
             >
               {obj.locked ? <Lock size={12} /> : <Unlock size={12} />}
@@ -434,7 +455,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
     >
       <PaneHeader
         paneId="left"
-        title="Assets & Outliner"
+        title={t('left.title')}
         isFloatingWindow={isFloatingWindow}
         onCollapse={
           isFloatingWindow
@@ -449,28 +470,28 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
           onClick={() => useUIStore.getState().setLeftPaneTab('outliner')}
           data-testid="tab-outliner"
         >
-          Outliner ({Object.keys(project.objects).length})
+          {t('left.tab.outliner', { count: Object.keys(project.objects).length })}
         </button>
         <button
           className={`slv-tab ${activeTab === 'assets' ? 'active' : ''}`}
           onClick={() => useUIStore.getState().setLeftPaneTab('assets')}
           data-testid="tab-assets"
         >
-          Assets ({Object.keys(project.assets).length})
+          {t('left.tab.assets', { count: Object.keys(project.assets).length })}
         </button>
         <button
           className={`slv-tab ${activeTab === 'presets' ? 'active' : ''}`}
           onClick={() => useUIStore.getState().setLeftPaneTab('presets')}
           data-testid="tab-presets"
         >
-          Presets
+          {t('left.tab.presets')}
         </button>
         <button
           className={`slv-tab ${activeTab === 'scripts' ? 'active' : ''}`}
           onClick={() => useUIStore.getState().setLeftPaneTab('scripts')}
           data-testid="tab-scripts"
         >
-          Scripts
+          {t('left.tab.scripts')}
         </button>
       </div>
 
@@ -503,7 +524,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                 data-testid="btn-duplicate-selected"
               >
                 <Copy size={12} />
-                <span>Duplicate</span>
+                <span>{t('common.duplicate')}</span>
               </button>
               <button
                 className="slv-btn slv-btn-danger"
@@ -516,7 +537,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                 data-testid="btn-delete-selected"
               >
                 <Trash2 size={12} />
-                <span>Delete</span>
+                <span>{t('common.delete')}</span>
               </button>
             </div>
 
@@ -528,7 +549,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                   padding: '24px 8px',
                 }}
               >
-                No objects in scene. Use toolbar buttons to add shapes, glass layers, or containers.
+                {t('left.outliner.empty')}
               </div>
             ) : (
               renderTreeNodes(null, 0)
@@ -554,7 +575,9 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                     color: 'var(--text-secondary)',
                   }}
                 >
-                  Cameras ({Object.keys(project.cameras).length})
+                  {t('left.cameras.title', {
+                    count: Object.keys(project.cameras).length,
+                  })}
                 </span>
                 <button
                   className="slv-btn"
@@ -563,11 +586,11 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                     const camId = useProjectStore.getState().addCameraNode();
                     useUIStore.getState().selectCamera(camId);
                   }}
-                  title="Add New 3D Camera"
+                  title={t('left.cameras.addTitle')}
                   data-testid="btn-outliner-add-camera"
                 >
                   <Plus size={11} />
-                  <span>Camera</span>
+                  <span>{t('left.cameras.add')}</span>
                 </button>
               </div>
               {Object.values(project.cameras).map((cam) => {
@@ -593,7 +616,9 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                       {cam.name}
                     </span>
                     {isActiveCam && (
-                      <span className="slv-badge slv-badge-glass">ACTIVE</span>
+                      <span className="slv-badge slv-badge-glass">
+                        {t('left.cameras.activeBadge')}
+                      </span>
                     )}
                     <button
                       className="slv-btn slv-btn-icon"
@@ -607,7 +632,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                           useUIStore.getState().selectCamera(cloneId);
                         }
                       }}
-                      title="Duplicate Camera"
+                      title={t('left.cameras.duplicateTitle')}
                       data-testid={`btn-dup-camera-${cam.id}`}
                     >
                       <Copy size={11} />
@@ -623,7 +648,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                           useUIStore.getState().selectCamera(null);
                         }
                       }}
-                      title="Delete Camera"
+                      title={t('left.cameras.deleteTitle')}
                       data-testid={`btn-del-camera-${cam.id}`}
                     >
                       <Trash2 size={11} />
@@ -645,16 +670,16 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                 data-testid="btn-assets-import"
               >
                 <Plus size={13} />
-                <span>Import Media</span>
+                <span>{t('left.assets.import')}</span>
               </button>
               <button
                 className="slv-btn"
                 onClick={() => useUIStore.getState().openDialog('relinkMedia')}
-                title="Open Media Relink Dialog"
+                title={t('left.assets.relinkTitle')}
                 data-testid="btn-open-relink-dialog"
               >
                 <FolderSearch size={13} />
-                <span>Relink</span>
+                <span>{t('left.assets.relink')}</span>
               </button>
             </div>
 
@@ -666,7 +691,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                   padding: '24px 8px',
                 }}
               >
-                No external media imported yet.
+                {t('left.assets.empty')}
               </div>
             ) : (
               Object.values(project.assets).map((asset) => {
@@ -696,7 +721,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                           }`}
                           data-testid={`asset-status-${asset.id}`}
                         >
-                          {isOnline ? 'ONLINE' : 'MEDIA OFFLINE'}
+                          {isOnline ? t('common.online') : t('common.mediaOffline')}
                         </span>
                       </div>
                       <div
@@ -732,7 +757,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                             }}
                             data-testid={`btn-place-asset-${asset.id}`}
                           >
-                            Place on Canvas
+                            {t('left.assets.placeCanvas')}
                           </button>
                         )}
                         {asset.kind === 'video' && (
@@ -750,7 +775,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                             data-testid={`btn-place-video-${asset.id}`}
                           >
                             <Film size={12} />
-                            <span>Place Video</span>
+                            <span>{t('left.assets.placeVideo')}</span>
                           </button>
                         )}
                         {asset.kind === 'model3d' && (
@@ -768,7 +793,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                             data-testid={`btn-place-model3d-${asset.id}`}
                           >
                             <Box size={12} />
-                            <span>Place 3D Model</span>
+                            <span>{t('left.assets.placeModel3d')}</span>
                           </button>
                         )}
                         {asset.kind === 'audio' && (
@@ -788,7 +813,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                             data-testid={`btn-place-audio-${asset.id}`}
                           >
                             <Volume2 size={12} />
-                            <span>Add to Timeline</span>
+                            <span>{t('left.assets.addTimeline')}</span>
                           </button>
                         )}
                         {!isOnline && (
@@ -799,7 +824,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                               useUIStore.getState().openDialog('relinkMedia')
                             }
                           >
-                            Relink
+                            {t('left.assets.relink')}
                           </button>
                         )}
                       </div>
@@ -822,11 +847,11 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                 data-testid="btn-import-preset-json"
               >
                 <Upload size={12} />
-                <span>Import JSON</span>
+                <span>{t('left.presets.importJson')}</span>
               </button>
               <button
                 className="slv-btn"
-                title="Export All Custom Presets as JSON Bundle"
+                title={t('left.presets.exportAllTitle')}
                 onClick={() => {
                   const json = serializePresetExchangeJson(
                     buildBundlePresetExchange({
@@ -841,7 +866,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                 data-testid="btn-export-bundle-json"
               >
                 <Download size={12} />
-                <span>Export All</span>
+                <span>{t('left.presets.exportAll')}</span>
               </button>
             </div>
 
@@ -852,11 +877,11 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
               data-testid="btn-save-my-preset"
             >
               <Sparkles size={13} />
-              <span>Save Selected as My Preset</span>
+              <span>{t('left.presets.saveSelected')}</span>
             </button>
 
             <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>
-              Built-in Liquid Glass Presets
+              {t('left.presets.builtinGlass')}
             </div>
             {BUILTIN_MATERIAL_PRESETS.map((preset) => (
               <div
@@ -873,8 +898,10 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 600 }}>{preset.name}</div>
                   <div style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
-                    Blur {preset.material.glass.backdropBlur}px · Refract{' '}
-                    {preset.material.glass.refractionStrength}
+                    {t('left.presets.blurRefract', {
+                      blur: preset.material.glass.backdropBlur,
+                      refract: preset.material.glass.refractionStrength,
+                    })}
                   </div>
                 </div>
                 <button
@@ -887,11 +914,11 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                   }
                   data-testid={`btn-apply-preset-${preset.id}`}
                 >
-                  Apply
+                  {t('common.apply')}
                 </button>
                 <button
                   className="slv-btn slv-btn-icon"
-                  title="Export Liquid Glass Preset JSON"
+                  title={t('left.presets.exportGlassTitle')}
                   onClick={() => {
                     const json = serializePresetExchangeJson(
                       buildGlassPresetExchange(preset),
@@ -913,11 +940,11 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                 marginTop: 4,
               }}
             >
-              My Liquid Glass Presets ({customPresets.length})
+              {t('left.presets.myGlass', { count: customPresets.length })}
             </div>
             {customPresets.length === 0 ? (
               <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                Save selected Liquid Glass settings or import a JSON preset file.
+                {t('left.presets.myGlassEmpty')}
               </div>
             ) : (
               customPresets.map((preset) => (
@@ -936,8 +963,10 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                   <div style={{ flex: 1, overflow: 'hidden' }}>
                     <div style={{ fontWeight: 600 }}>{preset.name}</div>
                     <div style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
-                      Blur {preset.material.glass.backdropBlur}px · Refract{' '}
-                      {preset.material.glass.refractionStrength}
+                      {t('left.presets.blurRefract', {
+                        blur: preset.material.glass.backdropBlur,
+                        refract: preset.material.glass.refractionStrength,
+                      })}
                     </div>
                   </div>
                   <button
@@ -950,11 +979,11 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                     }
                     data-testid={`btn-apply-preset-${preset.id}`}
                   >
-                    Apply
+                    {t('common.apply')}
                   </button>
                   <button
                     className="slv-btn slv-btn-icon"
-                    title="Export Liquid Glass Preset JSON"
+                    title={t('left.presets.exportGlassTitle')}
                     onClick={() => {
                       const json = serializePresetExchangeJson(
                         buildGlassPresetExchange(preset),
@@ -970,7 +999,8 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                     onClick={() =>
                       useProjectStore.getState().deleteCustomPreset(preset.id)
                     }
-                    title="Delete Custom Preset"
+                    title={t('left.presets.deleteGlassTitle')}
+                    data-testid={`btn-delete-preset-${preset.id}`}
                   >
                     <Trash2 size={12} />
                   </button>
@@ -994,7 +1024,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                   color: 'var(--text-secondary)',
                 }}
               >
-                Easing Presets ({allEasingPresets.length})
+                {t('left.presets.easingTitle', { count: allEasingPresets.length })}
               </span>
               <button
                 className="slv-btn"
@@ -1021,17 +1051,19 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                     );
                   useUIStore
                     .getState()
-                    .setStatusMessage(`Saved easing preset "${saved.name}"`);
+                    .setStatusMessage(
+                      t('status.easingSaved', { name: saved.name }),
+                    );
                 }}
                 data-testid="btn-save-easing-preset-left"
               >
                 <Plus size={11} />
-                <span>Save</span>
+                <span>{t('common.save')}</span>
               </button>
             </div>
             {allEasingPresets.length === 0 ? (
               <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                Save an easing curve from Bezier Graph Editor or import JSON.
+                {t('left.presets.easingEmpty')}
               </div>
             ) : (
               allEasingPresets.map((ep) => (
@@ -1087,16 +1119,18 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                       }
                       useUIStore
                         .getState()
-                        .setStatusMessage(`Applied easing preset "${ep.name}"`);
+                        .setStatusMessage(
+                          t('status.easingApplied', { name: ep.name }),
+                        );
                     }}
                     data-testid={`btn-apply-easing-preset-${ep.id}`}
                   >
-                    Apply
+                    {t('common.apply')}
                   </button>
                   <button
                     className="slv-btn slv-btn-icon"
                     style={{ height: 22, minWidth: 22, padding: 0 }}
-                    title="Export Easing Preset JSON"
+                    title={t('left.presets.exportEasingTitle')}
                     onClick={() => {
                       const json = serializePresetExchangeJson(
                         buildEasingPresetExchange(ep),
@@ -1113,7 +1147,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                     onClick={() =>
                       useProjectStore.getState().deleteCustomEasingPreset(ep.id)
                     }
-                    title="Delete Easing Preset"
+                    title={t('left.presets.deleteEasingTitle')}
                   >
                     <Trash2 size={11} />
                   </button>
@@ -1137,7 +1171,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                   color: 'var(--text-secondary)',
                 }}
               >
-                Animation Presets ({allAnimPresets.length})
+                {t('left.presets.animTitle', { count: allAnimPresets.length })}
               </span>
               <button
                 className="slv-btn"
@@ -1153,17 +1187,19 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                     );
                   useUIStore
                     .getState()
-                    .setStatusMessage(`Saved animation preset "${saved.name}"`);
+                    .setStatusMessage(
+                      t('status.animPresetSaved', { name: saved.name }),
+                    );
                 }}
                 data-testid="btn-save-anim-preset-left"
               >
                 <Plus size={11} />
-                <span>Save</span>
+                <span>{t('common.save')}</span>
               </button>
             </div>
             {allAnimPresets.length === 0 ? (
               <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                Select an Animation Clip and click Save, or import JSON.
+                {t('left.presets.animEmpty')}
               </div>
             ) : (
               allAnimPresets.map((ap) => (
@@ -1213,18 +1249,18 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                         useUIStore
                           .getState()
                           .setStatusMessage(
-                            `Applied animation preset "${ap.name}"`,
+                            t('status.animPresetApplied', { name: ap.name }),
                           );
                       }
                     }}
                     data-testid={`btn-apply-anim-preset-${ap.id}`}
                   >
-                    Apply
+                    {t('common.apply')}
                   </button>
                   <button
                     className="slv-btn slv-btn-icon"
                     style={{ height: 22, minWidth: 22, padding: 0 }}
-                    title="Export Animation Preset JSON"
+                    title={t('left.presets.exportAnimTitle')}
                     onClick={() => {
                       const json = serializePresetExchangeJson(
                         buildAnimationPresetExchange(ap),
@@ -1243,7 +1279,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                         .getState()
                         .deleteCustomAnimationPreset(ap.id)
                     }
-                    title="Delete Animation Preset"
+                    title={t('left.presets.deleteAnimTitle')}
                   >
                     <Trash2 size={11} />
                   </button>
@@ -1264,7 +1300,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
               data-testid="btn-import-script"
             >
               <Upload size={13} />
-              <span>Import Script (.slv.js / .js)</span>
+              <span>{t('left.scripts.import')}</span>
             </button>
 
             <div
@@ -1274,12 +1310,11 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                 color: 'var(--text-secondary)',
               }}
             >
-              Project Scripts ({project.scripts.length})
+              {t('left.scripts.projectTitle', { count: project.scripts.length })}
             </div>
             {project.scripts.length === 0 ? (
               <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                No scripts loaded in project yet. Load a sample script below or
-                import an external @slivie-script file.
+                {t('left.scripts.projectEmpty')}
               </div>
             ) : (
               project.scripts.map((scr) => (
@@ -1312,11 +1347,15 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                         </strong>
                       </span>
                       <span className="slv-badge slv-badge-glass">
-                        {scr.params.length} params
+                        {t('left.scripts.paramsCount', {
+                          count: scr.params.length,
+                        })}
                       </span>
                     </div>
                     <div style={{ fontSize: 10, color: 'var(--text-secondary)' }}>
-                      Targets: {scr.targets.join(', ')}
+                      {t('left.scripts.targets', {
+                        targets: scr.targets.join(', '),
+                      })}
                     </div>
                     <div className="slv-row" style={{ gap: 4 }}>
                       <button
@@ -1328,17 +1367,18 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                             .getState()
                             .applyScriptToObjects(selectedObjectIds, scr.id);
                           if (ids.length > 0) {
-                            useUIStore
-                              .getState()
-                              .setStatusMessage(
-                                `Applied script "${scr.name}" to ${ids.length} object(s)`,
-                              );
+                            useUIStore.getState().setStatusMessage(
+                              t('status.scriptApplied', {
+                                name: scr.name,
+                                count: ids.length,
+                              }),
+                            );
                           }
                         }}
                         data-testid={`btn-apply-script-${scr.id}`}
                       >
                         <Play size={11} />
-                        <span>Apply to Selected</span>
+                        <span>{t('left.scripts.applySelected')}</span>
                       </button>
                       <button
                         className="slv-btn slv-btn-icon"
@@ -1348,7 +1388,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                             .getState()
                             .removeScriptRegistration(scr.id)
                         }
-                        title="Remove Script from Project"
+                        title={t('left.scripts.removeTitle')}
                         data-testid={`btn-remove-script-${scr.id}`}
                       >
                         <Trash2 size={11} />
@@ -1369,7 +1409,7 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                 borderTop: '1px solid var(--border-subtle)',
               }}
             >
-              Sample Scripts (resources/sample_scripts)
+              {t('left.scripts.samplesTitle')}
             </div>
             {diskSampleScripts.map((sample) => {
               const isLoaded = project.scripts.some((s) => s.id === sample.id);
@@ -1393,7 +1433,9 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                         {sample.registration.name}
                       </strong>
                       <span className="slv-badge slv-badge-glass">
-                        {sample.registration.params.length} UI
+                        {t('left.scripts.uiParams', {
+                          count: sample.registration.params.length,
+                        })}
                       </span>
                     </div>
                     {sample.registration.description && (
@@ -1421,16 +1463,14 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                             sourcePath: sample.registration.sourcePath,
                           });
                           store.applyScriptToObjects(selectedObjectIds, reg.id);
-                          useUIStore
-                            .getState()
-                            .setStatusMessage(
-                              `Applied sample script "${reg.name}"`,
-                            );
+                          useUIStore.getState().setStatusMessage(
+                            t('status.sampleScriptApplied', { name: reg.name }),
+                          );
                         }}
                         data-testid={`btn-load-sample-script-${sample.id}`}
                       >
                         <Sparkles size={11} />
-                        <span>Apply</span>
+                        <span>{t('common.apply')}</span>
                       </button>
                       <button
                         className="slv-btn"
@@ -1445,15 +1485,13 @@ export const LeftPane: React.FC<LeftPaneProps> = ({
                               fallbackName: sample.registration.name,
                               sourcePath: sample.registration.sourcePath,
                             });
-                          useUIStore
-                            .getState()
-                            .setStatusMessage(
-                              `Loaded sample script "${reg.name}"`,
-                            );
+                          useUIStore.getState().setStatusMessage(
+                            t('status.sampleScriptLoaded', { name: reg.name }),
+                          );
                         }}
                         data-testid={`btn-register-sample-script-${sample.id}`}
                       >
-                        {isLoaded ? 'Loaded' : 'Load'}
+                        {isLoaded ? t('common.loaded') : t('common.load')}
                       </button>
                     </div>
                   </div>

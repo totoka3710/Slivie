@@ -31,6 +31,7 @@ import {
   resolveApArrivalStates,
   resolveModeBIntervals,
 } from '@shared/export/exportSchedule';
+import { useI18n } from '@renderer/i18n';
 
 type ResolutionPreset = 'project' | 'fhd' | '4k' | 'hd' | 'custom';
 
@@ -44,6 +45,7 @@ function formatBytes(bytes: number | undefined): string {
 export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
   onClose,
 }) => {
+  const { t } = useI18n();
   const project = useProjectStore((s) => s.project);
   const currentFilePath = useProjectStore((s) => s.currentFilePath);
   const assetStatuses = useProjectStore((s) => s.assetStatuses);
@@ -196,12 +198,12 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
       percent: 1,
       currentItem: 0,
       totalItems: 1,
-      message: 'Selecting output destination...',
+      message: t('export.progress.selecting'),
     });
 
     const ui = useUIStore.getState();
     ui.setIsExporting(true);
-    ui.setStatusMessage(`Exporting (${format})...`);
+    ui.setStatusMessage(t('status.exporting', { format }));
 
     try {
       const res = await window.slivieApi.startExport({
@@ -265,13 +267,15 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
       useUIStore.getState().setLastExportResult(res);
 
       if (res.canceled) {
-        useUIStore.getState().setStatusMessage('Export canceled');
+        useUIStore.getState().setStatusMessage(t('status.exportCanceled'));
       } else if (res.error) {
-        useUIStore.getState().setStatusMessage(`Export failed: ${res.error}`);
-      } else {
         useUIStore
           .getState()
-          .setStatusMessage(`Export complete: ${res.outputPath ?? format}`);
+          .setStatusMessage(t('status.exportFailed', { error: res.error }));
+      } else {
+        useUIStore.getState().setStatusMessage(
+          t('status.exportComplete', { path: res.outputPath ?? format }),
+        );
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -283,7 +287,9 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
       };
       setResult(failRes);
       useUIStore.getState().setLastExportResult(failRes);
-      useUIStore.getState().setStatusMessage(`Export failed: ${msg}`);
+      useUIStore
+        .getState()
+        .setStatusMessage(t('status.exportFailed', { error: msg }));
     } finally {
       setActiveJobId(null);
       useUIStore.getState().setIsExporting(false);
@@ -312,41 +318,74 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
   }> = [
     {
       id: 'pptx-mode-a',
-      label: 'PPTX モード A',
-      sub: '構造維持・Morph・再編集',
+      label: t('export.fmt.modeA.label'),
+      sub: t('export.fmt.modeA.sub'),
       Icon: Presentation,
     },
     {
       id: 'pptx-mode-b',
-      label: 'PPTX モード B',
-      sub: '完全再現・動画自動再生',
+      label: t('export.fmt.modeB.label'),
+      sub: t('export.fmt.modeB.sub'),
       Icon: Video,
     },
     {
       id: 'mp4',
-      label: 'MP4 動画',
-      sub: 'H.264 / AAC (FHD・4K)',
+      label: t('export.fmt.mp4.label'),
+      sub: t('export.fmt.mp4.sub'),
       Icon: Film,
     },
     {
       id: 'webm',
-      label: 'WebM 動画',
-      sub: 'VP9 / Opus (Web向け)',
+      label: t('export.fmt.webm.label'),
+      sub: t('export.fmt.webm.sub'),
       Icon: Film,
     },
     {
       id: 'pdf',
-      label: 'PDF 配布資料',
-      sub: '各AP到達状態を1ページ',
+      label: t('export.fmt.pdf.label'),
+      sub: t('export.fmt.pdf.sub'),
       Icon: FileText,
     },
     {
       id: 'png-sequence',
-      label: 'PNG 連番静止画',
-      sub: '各AP到達状態を1枚出力',
+      label: t('export.fmt.png.label'),
+      sub: t('export.fmt.png.sub'),
       Icon: FileImage,
     },
   ];
+
+  const getProgressLabel = (ev: ExportProgressEvent | null): string => {
+    if (!ev) return t('export.progress.default');
+    if (ev.stage === 'preparing' && ev.percent <= 1) {
+      return t('export.progress.selecting');
+    }
+    switch (ev.stage) {
+      case 'preparing':
+        return t('export.progress.preparing');
+      case 'rendering':
+        return t('export.progress.rendering', {
+          current: ev.currentItem,
+          total: ev.totalItems,
+        });
+      case 'audio':
+        return t('export.progress.audio');
+      case 'encoding':
+        return t('export.progress.encoding', {
+          current: ev.currentItem,
+          total: ev.totalItems,
+        });
+      case 'packaging':
+        return t('export.progress.packaging');
+      case 'done':
+        return t('export.progress.done');
+      case 'canceled':
+        return t('export.progress.canceled');
+      case 'error':
+        return t('export.progress.error');
+      default:
+        return ev.message || t('export.progress.default');
+    }
+  };
 
   const showResolutionControls = format !== 'pptx-mode-a';
   const showFpsAndAudioControls =
@@ -363,14 +402,14 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <FileOutput size={15} color="var(--accent)" />
           <span className="slv-pane-title">
-            Export Project — {project.meta.name}
+            {t('export.title', { name: project.meta.name })}
           </span>
         </div>
         <button
           className="slv-btn slv-btn-icon"
           disabled={isExporting}
           onClick={onClose}
-          title="Close Export Dialog"
+          title={t('export.closeTitle')}
           data-testid="btn-close-export-dialog"
         >
           <X size={14} />
@@ -472,23 +511,23 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
               >
                 <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <Sparkles size={14} color="var(--accent)" />
-                  <span>モード A：構造維持・近似変換設定（SPEC §8.2）</span>
+                  <span>{t('export.modeA.header')}</span>
                 </strong>
                 <span className="slv-badge slv-badge-glass" data-testid="modea-slide-summary">
-                  {arrivalStates.length} スライド（各AP到達状態＋Morph）
+                  {t('export.modeA.slideSummary', {
+                    count: arrivalStates.length,
+                  })}
                 </span>
               </div>
 
               <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                各 AP の到達状態のみを 1 スライドとして書き出し、連続 AP 間に PowerPoint
-                の <code>&lt;p159:morph&gt;</code>（<code>!!</code> 命名＋
-                <code>a16:creationId</code>）およびカメラ移動・ズームの逆変換配置を自動適用します。
+                {t('export.modeA.desc')}
               </div>
 
               {/* Liquid Glass Conversion Strategy (2 Choices per SPEC §8.2) */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <div style={{ fontWeight: 600, fontSize: 11.5 }}>
-                  背景ぼかし・Liquid Glass 変換方式（対象: {glassObjectCount} 個）
+                  {t('export.modeA.glassHeading', { count: glassObjectCount })}
                 </div>
                 <label
                   style={{
@@ -519,11 +558,10 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
                   />
                   <div>
                     <div style={{ fontWeight: 600 }}>
-                      ① ぼかし背景焼き込み PNG 埋め込み（見た目重視）
+                      {t('export.modeA.bakedTitle')}
                     </div>
                     <div style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
-                      各 AP 時点の背後領域を WebGL2 Dual-Kawase ブラー＋Liquid Glass
-                      シェーダーで切り出し PNG 化し、図形の塗り／背面へ埋め込みます。テキストは編集可能を維持します。
+                      {t('export.modeA.bakedDesc')}
                     </div>
                   </div>
                 </label>
@@ -557,11 +595,10 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
                   />
                   <div>
                     <div style={{ fontWeight: 600 }}>
-                      ② シンプル半透明図形変換（軽量・PowerPoint 再編集重視）
+                      {t('export.modeA.simpleTitle')}
                     </div>
                     <div style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
-                      焼き込み PNG を生成せず、軽量な通常の半透明 OOXML
-                      図形（アルファ塗り＋ハイライト枠線）として書き出します。
+                      {t('export.modeA.simpleDesc')}
                     </div>
                   </div>
                 </label>
@@ -569,7 +606,7 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
 
               <div className="slv-grid-2">
                 <label className="slv-row">
-                  <span>Morph Duration (s)</span>
+                  <span>{t('export.modeA.morphDur')}</span>
                   <input
                     type="number"
                     className="slv-input"
@@ -588,7 +625,11 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
                   />
                 </label>
                 <label className="slv-row" style={{ cursor: 'pointer' }}>
-                  <span>Include Audio Clips ({audibleAudioClipCount})</span>
+                  <span>
+                    {t('export.modeA.includeAudio', {
+                      count: audibleAudioClipCount,
+                    })}
+                  </span>
                   <input
                     type="checkbox"
                     checked={modeAIncludeAudio}
@@ -607,22 +648,32 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
               <div className="slv-row">
                 <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <Layers size={14} color="var(--accent)" />
-                  <span>出力解像度・品質設定</span>
+                  <span>{t('export.res.header')}</span>
                 </strong>
                 <span className="slv-badge slv-badge-glass" data-testid="export-output-summary">
                   {format === 'pptx-mode-b'
-                    ? `${modeBIntervals.length} スライド（全面 MP4 自動再生）`
+                    ? t('export.res.summaryModeB', {
+                        count: modeBIntervals.length,
+                      })
                     : format === 'pdf'
-                      ? `${arrivalStates.length} ページ（AP 到達状態）`
+                      ? t('export.res.summaryPdf', {
+                          count: arrivalStates.length,
+                        })
                       : format === 'png-sequence'
-                        ? `${arrivalStates.length} 枚の PNG（AP 到達状態）`
-                        : `${videoSchedulePreview.totalDurationSeconds.toFixed(2)}s · ${videoSchedulePreview.totalFrames} frames @ ${fps}fps`}
+                        ? t('export.res.summaryPng', {
+                            count: arrivalStates.length,
+                          })
+                        : t('export.res.summaryVideo', {
+                            dur: videoSchedulePreview.totalDurationSeconds.toFixed(2),
+                            frames: videoSchedulePreview.totalFrames,
+                            fps,
+                          })}
                 </span>
               </div>
 
               <div className="slv-grid-2">
                 <label className="slv-row">
-                  <span>Resolution</span>
+                  <span>{t('export.res.label')}</span>
                   <select
                     className="slv-select"
                     style={{ width: 175 }}
@@ -634,12 +685,15 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
                     data-testid="select-export-resolution"
                   >
                     <option value="project">
-                      Project ({project.settings.width}×{project.settings.height})
+                      {t('export.res.project', {
+                        w: project.settings.width,
+                        h: project.settings.height,
+                      })}
                     </option>
-                    <option value="fhd">FHD (1920×1080)</option>
-                    <option value="4k">4K UHD (3840×2160)</option>
-                    <option value="hd">HD (1280×720)</option>
-                    <option value="custom">Custom...</option>
+                    <option value="fhd">{t('export.res.fhd')}</option>
+                    <option value="4k">{t('export.res.4k')}</option>
+                    <option value="hd">{t('export.res.hd')}</option>
+                    <option value="custom">{t('export.res.custom')}</option>
                   </select>
                 </label>
 
@@ -681,36 +735,36 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
               {showFpsAndAudioControls && (
                 <div className="slv-grid-2">
                   <label className="slv-row">
-                    <span>Frame Rate (FPS)</span>
+                    <span>{t('export.fps.label')}</span>
                     <select
                       className="slv-select"
-                      style={{ width: 130 }}
+                      style={{ width: 138 }}
                       value={fps}
                       disabled={isExporting}
                       onChange={(e) => setFps(Number(e.target.value) || 30)}
                       data-testid="select-export-fps"
                     >
-                      <option value={60}>60 fps (Smooth)</option>
-                      <option value={30}>30 fps (Standard)</option>
-                      <option value={24}>24 fps (Cinema)</option>
-                      <option value={15}>15 fps (Lightweight)</option>
+                      <option value={60}>{t('export.fps.60')}</option>
+                      <option value={30}>{t('export.fps.30')}</option>
+                      <option value={24}>{t('export.fps.24')}</option>
+                      <option value={15}>{t('export.fps.15')}</option>
                     </select>
                   </label>
 
                   <label className="slv-row">
-                    <span>Quality (CRF)</span>
+                    <span>{t('export.crf.label')}</span>
                     <select
                       className="slv-select"
-                      style={{ width: 140 }}
+                      style={{ width: 150 }}
                       value={crf}
                       disabled={isExporting}
                       onChange={(e) => setCrf(Number(e.target.value) || 20)}
                       data-testid="select-export-crf"
                     >
-                      <option value={18}>High (CRF 18)</option>
-                      <option value={20}>Balanced (CRF 20)</option>
-                      <option value={24}>Compact (CRF 24)</option>
-                      <option value={30}>WebM Fast (CRF 30)</option>
+                      <option value={18}>{t('export.crf.18')}</option>
+                      <option value={20}>{t('export.crf.20')}</option>
+                      <option value={24}>{t('export.crf.24')}</option>
+                      <option value={30}>{t('export.crf.30')}</option>
                     </select>
                   </label>
                 </div>
@@ -720,8 +774,9 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
                 <div className="slv-grid-2">
                   <label className="slv-row" style={{ cursor: 'pointer' }}>
                     <span>
-                      Include Offline Mixed Audio ({audibleAudioClipCount} clip
-                      {audibleAudioClipCount === 1 ? '' : 's'})
+                      {t('export.includeAudio', {
+                        count: audibleAudioClipCount,
+                      })}
                     </span>
                     <input
                       type="checkbox"
@@ -733,7 +788,7 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
                   </label>
                   {format === 'pptx-mode-b' && (
                     <label className="slv-row" style={{ cursor: 'pointer' }}>
-                      <span>Auto-Play Video on Slide Entry</span>
+                      <span>{t('export.modeB.autoPlay')}</span>
                       <input
                         type="checkbox"
                         checked={modeBAutoPlay}
@@ -748,7 +803,7 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
 
               {format === 'png-sequence' && (
                 <label className="slv-row">
-                  <span>Filename Prefix</span>
+                  <span>{t('export.png.prefix')}</span>
                   <input
                     className="slv-input"
                     style={{ width: 240 }}
@@ -775,7 +830,7 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
             >
               <div className="slv-row">
                 <strong style={{ fontSize: 11.5 }}>
-                  AP 停止秒数・待機ループ回数指定（SPEC §8.3）
+                  {t('export.apTiming.header')}
                 </strong>
                 <select
                   className="slv-select"
@@ -787,9 +842,9 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
                   }
                   data-testid="select-video-ap-timing-mode"
                 >
-                  <option value="per-ap">個別 AP 設定を使用 (Per-AP)</option>
+                  <option value="per-ap">{t('export.apTiming.perAp')}</option>
                   <option value="uniform-override">
-                    全 AP 一括指定 (Uniform Override)
+                    {t('export.apTiming.uniform')}
                   </option>
                 </select>
               </div>
@@ -797,7 +852,7 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
               {apTimingMode === 'uniform-override' ? (
                 <div className="slv-grid-2">
                   <label className="slv-row">
-                    <span>All AP Hold (s)</span>
+                    <span>{t('export.apTiming.allHold')}</span>
                     <input
                       type="number"
                       className="slv-input"
@@ -816,7 +871,7 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
                     />
                   </label>
                   <label className="slv-row">
-                    <span>All AP Loop Cycles</span>
+                    <span>{t('export.apTiming.allCycles')}</span>
                     <input
                       type="number"
                       className="slv-input"
@@ -837,8 +892,9 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
                 </div>
               ) : sortedProjectAps.length === 0 ? (
                 <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  アクションポイント（AP）は配置されていません。タイムライン全体（
-                  {project.settings.duration.toFixed(1)}s）を連続出力します。
+                  {t('export.apTiming.noAps', {
+                    dur: project.settings.duration.toFixed(1),
+                  })}
                 </div>
               ) : (
                 <div
@@ -878,7 +934,9 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
                           }}
                         >
                           <strong>{ap.name}</strong> ({ap.time.toFixed(2)}s)
-                          {ap.loopRegion?.enabled ? ' · Loop Region' : ''}
+                          {ap.loopRegion?.enabled
+                            ? t('export.apTiming.loopRegionTag')
+                            : ''}
                         </span>
                         <label
                           style={{
@@ -888,7 +946,7 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
                             fontSize: 11,
                           }}
                         >
-                          <span>Hold(s)</span>
+                          <span>{t('export.apTiming.holdShort')}</span>
                           <input
                             type="number"
                             className="slv-input"
@@ -919,7 +977,7 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
                             fontSize: 11,
                           }}
                         >
-                          <span>Cycles</span>
+                          <span>{t('export.apTiming.cyclesShort')}</span>
                           <input
                             type="number"
                             className="slv-input"
@@ -970,7 +1028,7 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
                 style={{ fontWeight: 600, fontSize: 11.5 }}
                 data-testid="export-progress-text"
               >
-                {progress?.message ?? 'Exporting...'}
+                {getProgressLabel(progress)}
               </span>
               <span className="slv-badge slv-badge-glass">
                 {progress?.percent ?? 0}%
@@ -1034,10 +1092,10 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
                 )}
                 <strong>
                   {result.error
-                    ? 'Export Failed'
+                    ? t('export.result.failed')
                     : result.canceled
-                      ? 'Export Canceled'
-                      : 'Export Completed Successfully'}
+                      ? t('export.result.canceled')
+                      : t('export.result.success')}
                 </strong>
               </div>
               {!result.error && !result.canceled && result.outputPath && (
@@ -1047,7 +1105,7 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
                   data-testid="btn-reveal-export"
                 >
                   <FolderOpen size={13} />
-                  <span>Show in Folder</span>
+                  <span>{t('export.result.showInFolder')}</span>
                 </button>
               )}
             </div>
@@ -1071,7 +1129,7 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
                   }}
                   data-testid="export-result-path"
                 >
-                  Saved to: <code>{result.outputPath}</code>
+                  {t('export.result.savedTo')} <code>{result.outputPath}</code>
                 </div>
                 <div
                   style={{
@@ -1084,25 +1142,50 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
                   data-testid="export-result-stats"
                 >
                   {result.slideCount !== undefined && (
-                    <span>Slides/Pages: {result.slideCount}</span>
+                    <span>
+                      {t('export.result.slidesPages', {
+                        count: result.slideCount,
+                      })}
+                    </span>
                   )}
                   {result.frameCount !== undefined && (
-                    <span>Frames: {result.frameCount}</span>
+                    <span>
+                      {t('export.result.frames', { count: result.frameCount })}
+                    </span>
                   )}
                   {result.durationSeconds !== undefined && (
-                    <span>Duration: {result.durationSeconds.toFixed(2)}s</span>
+                    <span>
+                      {t('export.result.duration', {
+                        dur: result.durationSeconds.toFixed(2),
+                      })}
+                    </span>
                   )}
                   {result.width && result.height && (
                     <span>
-                      Size: {result.width}×{result.height}
+                      {t('export.result.size', {
+                        w: result.width,
+                        h: result.height,
+                      })}
                     </span>
                   )}
-                  {result.fps && <span>FPS: {result.fps}</span>}
+                  {result.fps && (
+                    <span>{t('export.result.fps', { fps: result.fps })}</span>
+                  )}
                   {result.hasAudio !== undefined && (
-                    <span>Audio: {result.hasAudio ? 'Included' : 'None'}</span>
+                    <span>
+                      {t('export.result.audio', {
+                        state: result.hasAudio
+                          ? t('export.result.audioIncluded')
+                          : t('export.result.audioNone'),
+                      })}
+                    </span>
                   )}
                   {result.byteSize !== undefined && (
-                    <span>File Size: {formatBytes(result.byteSize)}</span>
+                    <span>
+                      {t('export.result.fileSize', {
+                        size: formatBytes(result.byteSize),
+                      })}
+                    </span>
                   )}
                 </div>
               </>
@@ -1119,7 +1202,7 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
             data-testid="btn-cancel-export"
           >
             <Square size={12} />
-            <span>Cancel Export</span>
+            <span>{t('export.btn.cancelExport')}</span>
           </button>
         ) : (
           <button
@@ -1127,7 +1210,7 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
             onClick={onClose}
             data-testid="btn-dismiss-export"
           >
-            Close
+            {t('common.close')}
           </button>
         )}
 
@@ -1138,7 +1221,9 @@ export const ExportDialogModal: React.FC<{ onClose: () => void }> = ({
           data-testid="btn-start-export"
         >
           <Download size={14} />
-          <span>{isExporting ? 'Exporting...' : 'Export...'}</span>
+          <span>
+            {isExporting ? t('export.btn.exporting') : t('export.btn.start')}
+          </span>
         </button>
       </div>
     </div>

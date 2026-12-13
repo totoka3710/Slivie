@@ -14,6 +14,12 @@ import {
   PlaybackRuntimeStatus,
   releaseWaitingActionPoint,
 } from '@renderer/engine/evaluator/TimelineEvaluator';
+import {
+  getInitialLocale,
+  Locale,
+  persistLocale,
+  translate,
+} from '@renderer/i18n/core';
 
 export type ThemeMode = 'dark' | 'light';
 export type PreviewQuality = 'full' | 'half' | 'quarter';
@@ -44,6 +50,7 @@ export type LeftPaneTab = 'outliner' | 'assets' | 'presets' | 'scripts';
 
 export interface UIStoreState {
   theme: ThemeMode;
+  locale: Locale;
   activeTool: ActiveTool;
   gizmo3dEnabled: boolean;
   viewportMode: ViewportMode;
@@ -106,6 +113,8 @@ export interface UIStoreState {
   // Actions
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
+  setLocale: (locale: Locale) => void;
+  toggleLocale: () => void;
   setActiveTool: (tool: ActiveTool) => void;
   setGizmo3dEnabled: (enabled: boolean) => void;
   setViewportMode: (mode: ViewportMode) => void;
@@ -171,6 +180,7 @@ export interface UIStoreState {
 
   applySyncedSelectionAndPlayback: (payload: {
     theme: ThemeMode;
+    locale?: Locale;
     gizmo3dEnabled: boolean;
     viewportMode: ViewportMode;
     freeViewCamera: FreeViewCameraState;
@@ -206,6 +216,7 @@ function getInitialTheme(): ThemeMode {
 
 export const useUIStore = create<UIStoreState>((set, get) => ({
   theme: getInitialTheme(),
+  locale: getInitialLocale(),
   activeTool: 'select',
   gizmo3dEnabled: false,
   viewportMode: 'camera',
@@ -253,7 +264,7 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
   timelineScrollX: 0,
 
   activeDialog: null,
-  statusMessage: 'Ready',
+  statusMessage: '',
   lastPptxImportReport: null,
   isImportingPptx: false,
   isExporting: false,
@@ -275,6 +286,25 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
         document.documentElement.dataset.theme = next;
       }
       return { theme: next };
+    });
+  },
+
+  setLocale: (locale) => {
+    persistLocale(locale);
+    set({
+      locale,
+      statusMessage: translate(locale, 'status.languageChanged'),
+    });
+  },
+
+  toggleLocale: () => {
+    set((state) => {
+      const next: Locale = state.locale === 'ja' ? 'en' : 'ja';
+      persistLocale(next);
+      return {
+        locale: next,
+        statusMessage: translate(next, 'status.languageChanged'),
+      };
     });
   },
 
@@ -566,8 +596,8 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
       isPlaying: released.status !== 'stopped',
       statusMessage:
         released.status === 'releasing_cycle'
-          ? `Completing loop cycle for ${apName}...`
-          : `Released ${apName} (Dynamic Zero-Warp Transition)`,
+          ? translate(s.locale, 'status.rehearsalCompletingCycle', { apName })
+          : translate(s.locale, 'status.rehearsalReleased', { apName }),
     });
     return true;
   },
@@ -591,8 +621,12 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
     if (typeof document !== 'undefined') {
       document.documentElement.dataset.theme = payload.theme;
     }
-    set({
+    if (payload.locale) {
+      persistLocale(payload.locale);
+    }
+    set((state) => ({
       theme: payload.theme,
+      locale: payload.locale ?? state.locale,
       gizmo3dEnabled: payload.gizmo3dEnabled,
       viewportMode: payload.viewportMode,
       freeViewCamera: payload.freeViewCamera,
@@ -613,6 +647,6 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
       releaseTransition: payload.releaseTransition,
       previewQuality: payload.previewQuality,
       effectBypass: payload.effectBypass,
-    });
+    }));
   },
 }));

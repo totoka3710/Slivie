@@ -548,7 +548,7 @@ test.describe('Phase 3 Electron App: 3D Space, Coplanar Backface Auto-Flip, All 
     expect(readoutAfter).not.toBe(readoutBefore);
 
     await mainWin.getByTestId('btn-freeview-preset-back').click();
-    await expect(mainWin.getByTestId('freeview-orbit-readout')).toContainText('Yaw 180°');
+    await expect(mainWin.getByTestId('freeview-orbit-readout')).toContainText('ヨー 180°');
 
     // Clicking camera frustum label selects the camera in Inspector
     await mainWin.getByTestId('btn-freeview-preset-iso').click();

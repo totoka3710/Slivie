@@ -113,6 +113,9 @@ const slivieApi: SlivieBridgeAPI = {
       );
     };
   },
+
+  importPptxDialog: (params) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PPTX_IMPORT, params),
 };
 
 contextBridge.exposeInMainWorld('slivieApi', slivieApi);

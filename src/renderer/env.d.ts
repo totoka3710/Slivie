@@ -89,6 +89,7 @@ declare global {
         animationCount: number;
         names: string[];
       } | null>;
+      importPptxPath?: (pptxPath: string) => Promise<boolean>;
     };
   }
 }

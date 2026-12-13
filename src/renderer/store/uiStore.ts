@@ -6,6 +6,7 @@ import {
   FreeViewCameraState,
 } from '@shared/math/math3d';
 import { SlivieProject } from '@shared/schema/project';
+import { PptxImportReport } from '@shared/schema/pptxReport';
 import {
   DynamicReleaseSnapshot,
   PlaybackEvaluationState,
@@ -34,7 +35,8 @@ export type ActiveDialog =
   | 'relinkMedia'
   | 'backgroundFormat'
   | 'savePreset'
-  | 'chartDataEditor';
+  | 'chartDataEditor'
+  | 'pptxImportReport';
 
 export type LeftPaneTab = 'outliner' | 'assets' | 'presets' | 'scripts';
 
@@ -94,6 +96,8 @@ export interface UIStoreState {
   // Dialogs & notifications
   activeDialog: ActiveDialog;
   statusMessage: string;
+  lastPptxImportReport: PptxImportReport | null;
+  isImportingPptx: boolean;
 
   // Actions
   setTheme: (theme: ThemeMode) => void;
@@ -156,6 +160,8 @@ export interface UIStoreState {
 
   openDialog: (dialog: ActiveDialog) => void;
   setStatusMessage: (msg: string) => void;
+  setLastPptxImportReport: (report: PptxImportReport | null) => void;
+  setIsImportingPptx: (importing: boolean) => void;
 
   applySyncedSelectionAndPlayback: (payload: {
     theme: ThemeMode;
@@ -242,6 +248,8 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
 
   activeDialog: null,
   statusMessage: 'Ready',
+  lastPptxImportReport: null,
+  isImportingPptx: false,
 
   setTheme: (theme) => {
     if (typeof window !== 'undefined') {
@@ -565,6 +573,9 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
 
   openDialog: (activeDialog) => set({ activeDialog }),
   setStatusMessage: (statusMessage) => set({ statusMessage }),
+  setLastPptxImportReport: (lastPptxImportReport) =>
+    set({ lastPptxImportReport }),
+  setIsImportingPptx: (isImportingPptx) => set({ isImportingPptx }),
 
   applySyncedSelectionAndPlayback: (payload) => {
     if (typeof document !== 'undefined') {

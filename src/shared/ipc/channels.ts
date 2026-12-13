@@ -5,6 +5,10 @@ import {
   MaterialPreset,
   SlivieProject,
 } from '../schema/project';
+import {
+  PptxImportOptions,
+  PptxImportReport,
+} from '../schema/pptxReport';
 
 export type DetachablePaneId = 'left' | 'inspector' | 'timeline' | 'viewport-free';
 
@@ -119,6 +123,15 @@ export interface PresentationWindowStatus {
   displays: DisplayInfo[];
 }
 
+export interface ImportPptxResult {
+  canceled: boolean;
+  filePath?: string;
+  project?: SlivieProject;
+  assetStatuses?: Record<string, AssetAvailabilityInfo>;
+  report?: PptxImportReport;
+  error?: string;
+}
+
 export interface SlivieBridgeAPI {
   // Project File I/O
   openProjectDialog: (explicitPath?: string) => Promise<OpenProjectResult>;
@@ -199,6 +212,12 @@ export interface SlivieBridgeAPI {
   onPresentationStatusChanged: (
     callback: (status: PresentationWindowStatus) => void,
   ) => () => void;
+
+  // Phase 6A: PowerPoint (.pptx) OOXML Import & Conversion Report (SPEC.md §8.1)
+  importPptxDialog: (params?: {
+    explicitPath?: string;
+    options?: PptxImportOptions;
+  }) => Promise<ImportPptxResult>;
 }
 
 export const IPC_CHANNELS = {
@@ -231,4 +250,5 @@ export const IPC_CHANNELS = {
   PRESENTATION_TOGGLE_PRESENTER: 'slivie:presentation:toggle-presenter',
   PRESENTATION_SET_AUDIENCE_FULLSCREEN: 'slivie:presentation:set-audience-fullscreen',
   PRESENTATION_FOCUS_WINDOW: 'slivie:presentation:focus-window',
+  PPTX_IMPORT: 'slivie:pptx:import',
 } as const;

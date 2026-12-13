@@ -132,6 +132,7 @@ export interface ProjectStoreState {
     filePath: string | null;
     format: ProjectSourceFormat;
     assetStatuses?: Record<string, AssetAvailabilityInfo>;
+    isDirty?: boolean;
   }) => void;
   markProjectSaved: (params: {
     filePath: string;
@@ -808,12 +809,18 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
     });
   },
 
-  loadProjectFromDisk: ({ project, filePath, format, assetStatuses }) => {
+  loadProjectFromDisk: ({
+    project,
+    filePath,
+    format,
+    assetStatuses,
+    isDirty = false,
+  }) => {
     set({
       project,
       currentFilePath: filePath,
       sourceFormat: format,
-      isDirty: false,
+      isDirty,
       past: [],
       future: [],
       activeTransactionKey: null,

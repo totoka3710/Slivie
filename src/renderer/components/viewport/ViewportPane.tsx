@@ -21,6 +21,7 @@ import { useProjectStore } from '@renderer/store/projectStore';
 import { useUIStore } from '@renderer/store/uiStore';
 import { usePresentationStore } from '@renderer/store/presentationStore';
 import { endPresentationSession } from '@renderer/store/windowSync';
+import { importPptxIntoWorkspace } from '@renderer/components/toolbar/TopToolbar';
 import { computeNextActionPointTarget } from '@renderer/engine/presentation/PresentationStateMachine';
 import {
   computeCanvasSnap,
@@ -388,6 +389,9 @@ export const ViewportPane: React.FC = () => {
         });
         if (res.canceled || res.error || !res.jsonContent) return null;
         return useProjectStore.getState().importPresetJsonText(res.jsonContent);
+      },
+      importPptxPath: async (pptxPath) => {
+        return importPptxIntoWorkspace({ explicitPath: pptxPath });
       },
     };
   }, []);

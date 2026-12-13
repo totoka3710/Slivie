@@ -11,6 +11,8 @@ import {
   Columns2,
   Compass,
   ExternalLink,
+  FileCheck2,
+  FileInput,
   FilePlus2,
   FolderOpen,
   Frame,
@@ -46,6 +48,51 @@ import {
   launchPresentationFromWorkspace,
 } from '@renderer/store/windowSync';
 import { PresentationLayoutMode } from '@shared/ipc/channels';
+import { PptxImportOptions } from '@shared/schema/pptxReport';
+
+export async function importPptxIntoWorkspace(params?: {
+  explicitPath?: string;
+  options?: PptxImportOptions;
+}): Promise<boolean> {
+  if (!window.slivieApi) return false;
+  const ui = useUIStore.getState();
+  ui.setIsImportingPptx(true);
+  ui.setStatusMessage('Importing PowerPoint (.pptx) presentation...');
+  try {
+    const res = await window.slivieApi.importPptxDialog(params);
+    if (res.canceled) {
+      ui.setStatusMessage('PPTX import canceled');
+      return false;
+    }
+    if (res.error || !res.project || !res.report) {
+      ui.setStatusMessage(`PPTX import failed: ${res.error ?? 'Unknown error'}`);
+      return false;
+    }
+
+    useProjectStore.getState().loadProjectFromDisk({
+      project: res.project,
+      filePath: null,
+      format: 'unsaved',
+      assetStatuses: res.assetStatuses,
+      isDirty: true,
+    });
+
+    const nextUi = useUIStore.getState();
+    nextUi.setIsPlaying(false);
+    nextUi.setCurrentTime(0);
+    const firstObjId = Object.keys(res.project.objects)[0];
+    nextUi.selectObjects(firstObjId ? [firstObjId] : []);
+    nextUi.requestViewportFit();
+    nextUi.setLastPptxImportReport(res.report);
+    nextUi.openDialog('pptxImportReport');
+    nextUi.setStatusMessage(
+      `Imported ${res.report.sourceFileName}: ${res.report.slideCount} slides, ${res.report.unifiedMorphObjectCount} Morph unified, ${res.report.decomposedSmartArtCount} SmartArt decomposed`,
+    );
+    return true;
+  } finally {
+    useUIStore.getState().setIsImportingPptx(false);
+  }
+}
 
 export const TopToolbar: React.FC = () => {
   const project = useProjectStore((s) => s.project);
@@ -66,6 +113,8 @@ export const TopToolbar: React.FC = () => {
   const previewQuality = useUIStore((s) => s.previewQuality);
   const effectBypass = useUIStore((s) => s.effectBypass);
   const viewportZoom = useUIStore((s) => s.viewportZoom);
+  const isImportingPptx = useUIStore((s) => s.isImportingPptx);
+  const lastPptxImportReport = useUIStore((s) => s.lastPptxImportReport);
 
   const presentationActive = usePresentationStore((s) => s.active);
   const presWindowStatus = usePresentationStore((s) => s.windowStatus);
@@ -280,6 +329,26 @@ export const TopToolbar: React.FC = () => {
           <Archive size={14} />
           <span>Package</span>
         </button>
+        <button
+          className="slv-btn"
+          disabled={isImportingPptx}
+          onClick={() => void importPptxIntoWorkspace()}
+          title="Import PowerPoint Presentation (.pptx — Slides→AP, Morph Unification, SmartArt, Media & Timing)"
+          data-testid="btn-import-pptx"
+        >
+          <FileInput size={14} />
+          <span>{isImportingPptx ? 'Importing...' : 'Import PPTX'}</span>
+        </button>
+        {lastPptxImportReport && (
+          <button
+            className="slv-btn slv-btn-icon"
+            onClick={() => useUIStore.getState().openDialog('pptxImportReport')}
+            title={`View Last PPTX Conversion Report (${lastPptxImportReport.sourceFileName})`}
+            data-testid="btn-open-pptx-report"
+          >
+            <FileCheck2 size={14} />
+          </button>
+        )}
         <button
           className="slv-btn slv-btn-icon"
           onClick={() => useUIStore.getState().openDialog('projectSettings')}

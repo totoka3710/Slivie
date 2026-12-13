@@ -39,6 +39,9 @@ function guessMimeType(filePath: string): {
       return { kind: 'image', mimeType: 'image/svg+xml' };
     case '.bmp':
       return { kind: 'image', mimeType: 'image/bmp' };
+    case '.tif':
+    case '.tiff':
+      return { kind: 'image', mimeType: 'image/tiff' };
     case '.mp4':
     case '.m4v':
       return { kind: 'video', mimeType: 'video/mp4' };
@@ -53,7 +56,13 @@ function guessMimeType(filePath: string): {
     case '.mp3':
       return { kind: 'audio', mimeType: 'audio/mpeg' };
     case '.ogg':
+    case '.oga':
       return { kind: 'audio', mimeType: 'audio/ogg' };
+    case '.m4a':
+    case '.aac':
+      return { kind: 'audio', mimeType: 'audio/mp4' };
+    case '.flac':
+      return { kind: 'audio', mimeType: 'audio/flac' };
     case '.glb':
       return { kind: 'model3d', mimeType: 'model/gltf-binary' };
     case '.gltf':

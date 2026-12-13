@@ -20,6 +20,7 @@ import {
   parseTabularText,
   serializeTableToTsv,
 } from '@renderer/engine/webgl/renderers/ChartRenderer';
+import { PptxImportReportModal } from './PptxImportReportModal';
 
 export const WorkspaceDialogs: React.FC = () => {
   const activeDialog = useUIStore((s) => s.activeDialog);
@@ -45,6 +46,9 @@ export const WorkspaceDialogs: React.FC = () => {
       {activeDialog === 'savePreset' && <SavePresetModal onClose={close} />}
       {activeDialog === 'chartDataEditor' && (
         <ChartDataEditorModal onClose={close} />
+      )}
+      {activeDialog === 'pptxImportReport' && (
+        <PptxImportReportModal onClose={close} />
       )}
     </div>
   );

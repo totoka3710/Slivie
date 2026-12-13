@@ -7,6 +7,7 @@ import {
   ExportJsonPresetResult,
   ImportAssetResult,
   ImportJsonPresetResult,
+  ImportPptxResult,
   ImportScriptResult,
   IPC_CHANNELS,
   OpenProjectResult,
@@ -17,6 +18,8 @@ import {
   UserExtraPresetsData,
 } from '@shared/ipc/channels';
 import { MaterialPreset, SlivieProject } from '@shared/schema/project';
+import { PptxImportOptions } from '@shared/schema/pptxReport';
+import { importPptxFromFile } from './pptx/pptxImporter';
 import {
   evaluateProjectAssetsAvailability,
   importMediaFiles,
@@ -100,12 +103,21 @@ function mimeTypeForMediaPath(filePath: string): string {
       return 'image/svg+xml';
     case '.bmp':
       return 'image/bmp';
+    case '.tif':
+    case '.tiff':
+      return 'image/tiff';
     case '.wav':
       return 'audio/wav';
     case '.mp3':
       return 'audio/mpeg';
     case '.ogg':
+    case '.oga':
       return 'audio/ogg';
+    case '.m4a':
+    case '.aac':
+      return 'audio/mp4';
+    case '.flac':
+      return 'audio/flac';
     case '.js':
       return 'application/javascript';
     default:
@@ -725,6 +737,63 @@ function registerIpcHandlers(wm: WindowManager): void {
     IPC_CHANNELS.PRESENTATION_FOCUS_WINDOW,
     async (_event, target: 'audience' | 'presenter' | 'main') => {
       return wm.focusPresentationWindow(target);
+    },
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.PPTX_IMPORT,
+    async (
+      _event,
+      params?: { explicitPath?: string; options?: PptxImportOptions },
+    ): Promise<ImportPptxResult> => {
+      try {
+        let targetPath = params?.explicitPath;
+        if (!targetPath) {
+          const parent = wm.getMainWindow() ?? undefined;
+          const res = await dialog.showOpenDialog(parent as BrowserWindow, {
+            title: 'Import PowerPoint Presentation (.pptx)',
+            properties: ['openFile'],
+            filters: [
+              {
+                name: 'PowerPoint Presentation (.pptx)',
+                extensions: ['pptx'],
+              },
+            ],
+          });
+          if (res.canceled || res.filePaths.length === 0) {
+            return { canceled: true };
+          }
+          targetPath = res.filePaths[0];
+        }
+
+        const slug = path
+          .basename(targetPath, path.extname(targetPath))
+          .replace(/[^a-zA-Z0-9_-]/g, '_')
+          .slice(0, 36);
+        const defaultMediaDir = path.join(
+          app.getPath('userData'),
+          'imported_pptx_media',
+          `${slug || 'pptx'}_${Date.now().toString(36)}`,
+        );
+
+        const imported = importPptxFromFile(targetPath, {
+          ...params?.options,
+          extractMediaDir: params?.options?.extractMediaDir ?? defaultMediaDir,
+        });
+
+        return {
+          canceled: false,
+          filePath: targetPath,
+          project: imported.project,
+          assetStatuses: imported.assetStatuses,
+          report: imported.report,
+        };
+      } catch (err) {
+        return {
+          canceled: false,
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
     },
   );
 }

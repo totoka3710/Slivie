@@ -7,6 +7,7 @@ import {
 } from '@shared/math/math3d';
 import { SlivieProject } from '@shared/schema/project';
 import { PptxImportReport } from '@shared/schema/pptxReport';
+import { ExportResult } from '@shared/schema/export';
 import {
   DynamicReleaseSnapshot,
   PlaybackEvaluationState,
@@ -36,7 +37,8 @@ export type ActiveDialog =
   | 'backgroundFormat'
   | 'savePreset'
   | 'chartDataEditor'
-  | 'pptxImportReport';
+  | 'pptxImportReport'
+  | 'exportProject';
 
 export type LeftPaneTab = 'outliner' | 'assets' | 'presets' | 'scripts';
 
@@ -98,6 +100,8 @@ export interface UIStoreState {
   statusMessage: string;
   lastPptxImportReport: PptxImportReport | null;
   isImportingPptx: boolean;
+  isExporting: boolean;
+  lastExportResult: ExportResult | null;
 
   // Actions
   setTheme: (theme: ThemeMode) => void;
@@ -162,6 +166,8 @@ export interface UIStoreState {
   setStatusMessage: (msg: string) => void;
   setLastPptxImportReport: (report: PptxImportReport | null) => void;
   setIsImportingPptx: (importing: boolean) => void;
+  setIsExporting: (exporting: boolean) => void;
+  setLastExportResult: (result: ExportResult | null) => void;
 
   applySyncedSelectionAndPlayback: (payload: {
     theme: ThemeMode;
@@ -250,6 +256,8 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
   statusMessage: 'Ready',
   lastPptxImportReport: null,
   isImportingPptx: false,
+  isExporting: false,
+  lastExportResult: null,
 
   setTheme: (theme) => {
     if (typeof window !== 'undefined') {
@@ -576,6 +584,8 @@ export const useUIStore = create<UIStoreState>((set, get) => ({
   setLastPptxImportReport: (lastPptxImportReport) =>
     set({ lastPptxImportReport }),
   setIsImportingPptx: (isImportingPptx) => set({ isImportingPptx }),
+  setIsExporting: (isExporting) => set({ isExporting }),
+  setLastExportResult: (lastExportResult) => set({ lastExportResult }),
 
   applySyncedSelectionAndPlayback: (payload) => {
     if (typeof document !== 'undefined') {

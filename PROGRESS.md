@@ -1,21 +1,21 @@
 # Slivie 開発進捗・引き継ぎ記録（PROGRESS.md）
 
-最終更新フェーズ：**Phase 6A 完了**（Git Tag: `phase-6a-done`）
+最終更新フェーズ：**Phase 6 完了**（Git Tag: `phase-6-done`）
 
 ---
 
-## 1. 完了済みフェーズ（Phase 1 〜 Phase 6A）のビルド／テスト結果
+## 1. 完了済みフェーズ（Phase 1 〜 Phase 6）のビルド／テスト結果
 
 ### 1.1 型チェック・本番バンドルビルド
 - **実行コマンド**：`npm run build`（内部で `tsc --noEmit && electron-vite build` を実行）
 - **結果**：**PASS（Exit Code 0 / 型エラー 0件 / 警告 0件）**
-  - `out/main/index.js`（Electron Main プロセス：`.slv`/`.slvz` I/O・`.pptx` OOXML フルパーサ＆インポータ・SmartArt 分解・Windows WIC `.wdp` デコード・MP4 `mvhd` ＆ WAV/MP3 尺解析・HTTP `Range` (`206 Partial Content`) ＆ `.gltf` 外部参照ディレクトリ対応 `slivie-media://` プロトコル・JSON プリセット入出力・外部スクリプト読み込み・フローティング切り離しペイン・`screen.getAllDisplays()` 活用のプレゼン投影 `audience` ＆ 発表者ツール `presenter` マルチモニターウィンドウ管理）
-  - `out/preload/index.js`（contextBridge セキュア Preload ブリッジ：`importPptxDialog` IPC・プレゼン制御・ディスプレイ切替／スワップ・フルスクリーン制御 IPC 含む）
-  - `out/renderer/index.html` およびアセット群（React 19 + 全9種オブジェクト＆ブラックアウト対応 WebGL2 マルチパスコンポジタ + ハイブリッド補間・AP 待機ループ・`@slivie-script` 決定論的サンドボックス評価器 + 本番インタラクションステートマシン＆早回し／逆再生音声ポリシー対応 Web Audio エンジン + 投影フルスクリーン画面 `AudienceView` ＆ 発表者ツール `PresenterView` + PPTX 変換レポートモーダル `PptxImportReportModal`）
+  - `out/main/index.js`（Electron Main プロセス：`.slv`/`.slvz` I/O・`.pptx` OOXML フルインポータ＆デュアルモードエクスポータ［Mode A 構造維持・Mode B 動画全面自動再生］・SmartArt 分解・Windows WIC `.wdp` デコード・`ffmpeg-static` / `ffprobe-static` 連携 MP4/WebM エンコーダ＆48kHz ステレオオフライン PCM オーディオミキサー・`pdf-lib` PDF ＆ PNG 連番エクスポータ・非同期エクスポート進捗＆キャンセル統合コーディネータ・HTTP `Range` (`206 Partial Content`) ＆ `.gltf` 外部参照ディレクトリ対応 `slivie-media://` プロトコル・マルチモニタープレゼン＆フローティングペイン管理）
+  - `out/preload/index.js`（contextBridge セキュア Preload ブリッジ：`importPptxDialog`・`startExport`・`cancelExport`・`revealExportPath`・`onExportProgress`・`onExportRenderCommand`・`sendExportRenderResponse` IPC 含む）
+  - `out/renderer/index.html` およびアセット群（React 19 + 全9種オブジェクト＆ブラックアウト・オフライン書き出し解像度指定・Liquid Glass 個別切り出し対応 WebGL2 マルチパスコンポジタ + Main/Renderer 共有 `TimelineEvaluator` ＆ `audioWaveform` + オフライン WebGL2 レンダリングワーカー `OfflineWebGLRendererWorker` + 投影画面 `AudienceView` ＆ 発表者ツール `PresenterView` + PPTX 変換レポートモーダル `PptxImportReportModal` + 統合エクスポート設定＆リアルタイム進捗／キャンセルモーダル `ExportDialogModal`）
 
 ### 1.2 単体・結合・静的品質ゲートテスト（Vitest）
 - **実行コマンド**：`npm run test:unit`
-- **結果**：**10 Test Files / 49 Tests 全件 PASS（Phase 1〜5 デグレゼロ）**
+- **結果**：**11 Test Files / 54 Tests 全件 PASS（Phase 1〜6A デグレゼロ）**
   1. `tests/unit/codeQualityGate.test.ts`（4 tests PASS）
      - `src/` 配下全 TypeScript / TSX ファイルに対する `TODO`・`FIXME` 残存ゼロ検査
      - 空イベントハンドラ（`() => {}` 等のモック／ダミー実装）残存ゼロ検査
@@ -29,15 +29,17 @@
   8. `tests/unit/phase4bMedia3dPresetsScripts.test.ts`（6 tests PASS）
   9. `tests/unit/phase5PresentationMode.test.ts`（6 tests PASS）
   10. `tests/unit/phase6aPptxImport.test.ts`（5 tests PASS）
-      - `!!` 命名規則・`a16:creationId` による Morph 同一オブジェクト統合（`SceneObject` / `ObjectClip` 重複ゼロ、楕円→5頂点星への頂点モーフィング変換、`advClick="0"` スライドの AP 停止なし自動進行展開、Rehearsal モードでの自動通過検証）
-      - SmartArt 分解（`dsp:drawing` の `<a:custGeom>` ベジェシェブロン＋テキスト＋矢印分解、および `drawing*.xml` なしの `dgm:dataModel`＋`layout*.xml` Cycle トポロジー分解）、`<asvg:svgBlip>` 優先取り込み、スピーカーアイコン抑止＆WAV 音声抽出、インク Non-Goal／`wipe(right)` 近似変換レポート、および取り込み後 `.slv`/`.slvz` ラウンドトリップ保存・再読込検証
-      - 実アセット `test_assets/test1.pptx`（85スライド・1920×1200 16:10・全85スライド `advClick="0"` 0 AP・84連続 Morph 統合 800件超・130 WAV ナレーション・16 SVG・19 統合 OMML LaTeX `MathObject`・`<p:timing>` アニメーション）の無エラー完全変換＆タイムライン評価検証
-      - 実アセット `test_assets/test2.pptx`（72スライド・1920×1080 16:9・37 AP 停止＋35 `advClick="0"` 自動進行ハイブリッド・57 Morph 遷移・帯グラフ `ChartObject` 統合・`.wdp` アーティスティックレイヤ＆Slide 62 手書きインク 2件の変換レポート記録）の無エラー完全変換検証
-      - 単体 `.wdp`（HD Photo / JPEG XR）の Windows WIC → ロスレス PNG デコード、`<a:tbl>` 表のセル分解、および円グラフ（`c:pieChart`）変換検証
+      - `!!` 命名規則・`a16:creationId` による Morph 同一オブジェクト統合、`advClick="0"` 自動進行展開、SmartArt 分解（`dsp:drawing` ＆ `dgm:dataModel`）、`<asvg:svgBlip>`・WAV 音声・インク Non-Goal レポート、`.slv`/`.slvz` ラウンドトリップ、実アセット `test_assets/test1.pptx`（85スライド）・`test_assets/test2.pptx`（72スライド）、Windows WIC `.wdp` デコード＆表・グラフ変換検証
+  11. `tests/unit/phase6bExports.test.ts`（5 tests PASS）
+      - **Mode A（①ぼかし背景焼き込み PNG 埋め込み）**：AP 到達状態のみ 3 スライド出力（0 秒自動切替なし）、連続 AP 間の `<p159:morph option="byObject"/>`・`!!` 命名・同一 `<a16:creationId>`、焼き込みガラス PNG の実バイト＆PNG ヘッダ検証、編集可能 `<p:txBody>`・OMML 数式・ネイティブ Chart 出力、3D カメラパン／ズームの逆変換配置（World オブジェクト拡大・移動 vs HUD 固定）、および Phase 6A `importPptxFromFile` による再インポート整合性検証
+      - **Mode A（②シンプル半透明図形変換）**：焼き込み PNG 0 件、OOXML `<a:solidFill><a:alpha>`＋リム枠線出力、および `importPptxFromFile` 再インポートでの半透明図形復元検証
+      - **Mode B（ビジュアル完全再現）**：AP 区間ごとの H.264/AAC MP4 動画エンコード＆全面配置・自動再生 `<p:timing>`（`cmd="playFrom(0.0)"` / `showWhenStopped="1"`）、埋め込み MP4 の `ffprobe-static` 検証（`h264`・解像度・FPS・尺・`aac` 音声）、および `importPptxFromFile` による `VideoObject` 再インポート検証
+      - **MP4（H.264/AAC）＆ WebM（VP9/Opus）書き出し**：AP 別 `exportHoldSeconds`・Method ② `loopRegion` × `exportLoopCycles`・`uniform-override` 一括上書き、ミュートトラック除外の 48kHz ステレオオフライン音声合成、`ffprobe-static` による解像度（320×180 ＆ FHD 1920×1080 @ 60fps）・FPS・尺・音声ストリーム検証、および `AbortSignal` 途中キャンセル検証
+      - **PDF（`pdf-lib`）＆ PNG 連番書き出し**：AP 到達状態ごとのページ数・ページサイズ（pt）・PNG 解像度およびスライド間ピクセル差分検証
 
 ### 1.3 実アプリ起動・WebGL2 GPU ピクセル検証 E2E テスト（Playwright Electron）
 - **実行コマンド**：`npm run test:e2e`（Electron GUI 起動のためサンドボックス外で実行）
-- **結果**：**22 E2E シナリオ 全件 PASS（Phase 1〜5 デグレゼロ）**
+- **結果**：**24 E2E シナリオ 全件 PASS（Phase 1〜6A デグレゼロ）**
   - `tests/e2e/phase1WorkspaceAndWebGL.spec.ts`（3 E2E シナリオ PASS）
   - `tests/e2e/phase2TimelineAndAudio.spec.ts`（3 E2E シナリオ PASS）
   - `tests/e2e/phase3SpaceCameraHudAndViews.spec.ts`（3 E2E シナリオ PASS）
@@ -45,64 +47,63 @@
   - `tests/e2e/phase4bMedia3dPresetsScripts.spec.ts`（4 E2E シナリオ PASS）
   - `tests/e2e/phase5PresentationMode.spec.ts`（3 E2E シナリオ PASS）
   - `tests/e2e/phase6aPptxImport.spec.ts`（3 E2E シナリオ PASS）
-    1. **TopToolbar ネイティブダイアログ IPC 経由 `.pptx` インポート・変換レポート UI 全タブ／フィルタ／シーク・SmartArt＆Morph WebGL2 GPU 描画・`advClick="0"` Rehearsal 連続進行検証**：`btn-import-pptx` 押下→変換レポート自動表示→KPI 数値（3スライド／AP 2／`advClick=0` 1／Morph 統合 4／SmartArt 2）検証、近似変換（`wipe(right)`）／未対応（手書きメモ インク 1）フィルタ、SmartArt 分解詳細タブ、スライド＆タイムライン展開タブのプレイヘッドシーク、ツールバーからのレポート再表示、Slide 1 の赤楕円 `!!morphBadge` および SmartArt `<a:custGeom>` 青シェブロン内部塗り＋斜角ベベル抜きの WebGL2 GPU 実ピクセル検証、さらに Rehearsal モードで AP 1（Slide 1）停止→1回解除で Slide 2（`advClick="0"`）を停止せず自動通過→AP 2（Slide 3）で停止し青5頂点星へモーフ済みピクセルとなることを検証
-    2. **実ファイル `test_assets/test2.pptx`（72スライド・ハイブリッド AP＋`advClick="0"`・帯グラフ・WDP＆Ink レポート）実アプリ読み込み＆WebGL2 描画＋連続再生検証**：72スライド／37 AP／35自動進行／350件超 Morph 統合をレポート上で確認し、Slide 55（帯グラフスライド）へのシーク後の WebGL2 GPU 実ピクセル描画および `Space` によるタイムライン連続再生を検証
-    3. **実ファイル `test_assets/test1.pptx`（85スライド・60MB・Morph・130 WAV・SVG＆OMML 数式）実アプリ読み込み＆1920×1200 WebGL2 数式 GPU 描画＋Web Audio 実ボイス再生検証**：85スライド／85自動進行／0 AP／800件超 Morph 統合をレポート上で確認し、Slide 19 へシークして 1920×1200 解像度かつ 4つの OMML LaTeX `MathObject` それぞれのバウンディングボックス内に MathJax SVG が実際に白ピクセル描画されること、さらに Slide 1 へ戻して `Space` 再生時にタイムライン進行と Web Audio WAV ナレーションの実ボイス（`activeVoices === 1`）再生を検証
+  - `tests/e2e/phase6bExports.spec.ts`（2 E2E シナリオ PASS）
+    1. **エクスポート UI 経由 Mode A（GPU 焼き込み PNG／シンプル半透明 両方式）＆ Mode B `.pptx` 書き出し＋OOXML・`ffprobe`・Phase 6A 再インポート検証**：`btn-open-export` から設定モーダルを開き、①ぼかし背景焼き込み（WebGL2 Dual-Kawase ブラー＋Liquid Glass シェーダーによる実 GPU PNG 切り出し、カメラ逆変換 2 倍ズーム vs HUD 固定、`<p159:morph>`・`!!`・`importPptxFromFile` 再インポート）、②シンプル半透明図形変換（ガラス PNG 0 件・`<a:alpha>`）、および Mode B（実 WebGL2 オフライン描画→`ffmpeg-static` H.264/AAC MP4 埋め込み→`ffprobe` ストリーム検証＆`importPptxFromFile` 再インポート）まで通し検証
+    2. **エクスポート UI 経由 MP4 / WebM 動画・PDF・PNG 連番書き出し＋ライブキャンセル検証**：`ExportDialogModal` から MP4（`uniform-override` AP 停止秒数＋オフライン音声合成→`ffprobe` `h264`/`aac`/30fps/尺検証）、WebM（`ffprobe` `vp9`/`opus` 検証）、PDF（`pdf-lib` ページ数＆サイズ検証）、PNG 連番（実 WebGL2 GPU レンダリング画像サイズ＆AP 間ピクセル差分検証）、さらに 60fps FHD 書き出し中の `btn-cancel-export` による即時キャンセル＆UI 正常復帰を検証
 
 ---
 
-## 2. Phase 6A で作成・更新した主要ファイル・モジュール
+## 2. Phase 6（6A・6B 統合）で作成・更新した主要ファイル・モジュール
 
 | パス | 役割・エントリーポイント |
 |---|---|
-| `src/main/pptx/ooxmlXml.ts` | **ECMA-376 OOXML 順序保持 XML パーサ＆リレーション解決器**。`parseXml` により `<p:spTree>` Z-order・`<a:p><a:r>` テキストラン・`<a:custGeom>` パス・`<p:timing>` 構造の要素順を厳密保持し、`<mc:AlternateContent>`（`p14`/`p159`/`a14`/`a16`/`asvg`/`dsp`/`m` 等）を仕様通り解決。`.rels` パス解決（`parseRelationshipsXml`）も提供 |
-| `src/main/pptx/ooxmlThemeAndStyle.ts` | **テーマ・カラーマップ・塗り／線・ジオメトリ変換エンジン**。`theme*.xml` のカラー／フォント／フォーマットスキーム、`clrMap`/`clrMapOvr` 継承、sRGB/HSL/linear RGB カラー修飾子（`lumMod`/`lumOff`/`satMod`/`tint`/`shade`/`alpha` 等）、スライド／レイアウト／マスター背景解決、`<a:prstGeom>` ＆ `<a:custGeom>`（ガイド数式評価・ベジェ／円弧パス変換）およびプリミティブ→ベジェ変換（Morph 用）を実装 |
-| `src/main/pptx/ooxmlSmartArtAndChart.ts` | **OMML 数式・グラフ・SmartArt・表コンバータ**。`<a14:m>`/`<m:oMath>` → LaTeX 変換（分割 `<m:r>` 間の `√`＋文字の `\sqrt{...}` 統合含む）、OOXML Chart（`bar`/`stacked`/`percentStacked`/`band`/`line`/`pie`/`scatter`/`boxplot`）→編集可能 `ChartObject` 変換、SmartArt 分解（`dsp:drawing` ベクタツリー優先＋`dgm:dataModel`/`layout*.xml` の Cycle/Pyramid/Hierarchy/Matrix/Chevron/Process/List トポロジー展開）、および `<a:tbl>` 表セル分解を実装 |
-| `src/main/pptx/pptxImporter.ts` | **`.pptx` → `SlivieProject` 統合インポータ（`importPptxFromFile`）**。スライドサイズ EMU→px 変換（16:9 / 16:10 対応）、非表示スライド除外、`<p:transition>` 解析（`p159:morph`・`advClick="0"` AP なし自動進行・`p14:dur`）、4段階優先度（`!!` → `a16:creationId` → `cNvPr name` → 同一アセット／テキスト／数式）による Morph 同一オブジェクト統合（連続 `ObjectClip` 延長＋絶対指定 `To` `AnimationClip`・形状間ベジェ頂点モーフィング・`rect`⇔`TextObject` インプレース昇格）、`<p:timing>` 音声・アニメーション展開、メディア抽出（`<asvg:svgBlip>` 優先・スピーカーアイコン非表示・Windows WIC による `.wdp`/`.tif` → PNG 変換）、手書きインク Non-Goal 記録、および `PptxImportReport` 生成 |
-| `src/shared/schema/pptxReport.ts` | **PPTX インポートレポート共有スキーマ**。`PptxImportOptions`・`PptxImportReport`・`PptxConversionNotice`・`PptxSlideTimelineSummary`・`PptxSmartArtSummary` 型定義 |
-| `src/renderer/components/dialogs/PptxImportReportModal.tsx` | **変換レポート UI モーダル（`SPEC.md` §8.1）**。4つの KPI サマリーカード（スライド数／AP・`advClick=0`・総尺、統合 Morph オブジェクト数／`To` クリップ数／`p:timing` 効果、SmartArt 分解数／生成要素数、総要素・アセット・近似／未対応件数）、種別バッジ、3タブ（近似変換・未対応要素一覧＋重要度フィルタ＆検索、スライド＆タイムライン展開テーブル＋ワンクリック Playhead シーク、SmartArt 分解詳細） |
-| `src/main/index.ts` / `src/main/projectIO.ts` / `src/preload/index.ts` / `src/shared/ipc/channels.ts` / `src/renderer/env.d.ts` | **Main/Preload IPC ＆メディアヘッダ検査共有**。`slivie:import-pptx-dialog` ネイティブファイル選択＆変換ハンドラ、および画像／音声／動画メタデータ検査関数のエクスポート |
-| `src/renderer/components/toolbar/TopToolbar.tsx` / `WorkspaceDialogs.tsx` / `ViewportPane.tsx` / `projectStore.ts` / `uiStore.ts` | **ワークスペース統合**。上部ツールバーの「Import PPTX」ボタン＆「View Last PPTX Conversion Report」再表示ボタン、`importPptxIntoWorkspace` 統合、`lastPptxImportReport` 状態管理、およびテストフック `importPptxPath` |
+| `src/shared/evaluator/TimelineEvaluator.ts` / `src/shared/audio/audioWaveform.ts` / `src/shared/math/textInterpolation.ts` | **Main/Renderer 共有コア**。タイムライン評価器（`evaluateProjectAtState`・`releaseWaitingActionPoint`）・WAV PCM デコード＆トラック Mute/Solo ゲイン計算・テキスト補間を `@shared` へ集約し、ライブ描画とオフライン書き出しの 100% 同一評価を保証 |
+| `src/shared/schema/export.ts` / `src/shared/export/exportSchedule.ts` | **エクスポート共通スキーマ＆スケジューラ**。AP 到達状態解決（`resolveApArrivalStates`）、Mode B AP 区間解決（`resolveModeBIntervals`）、AP 停止秒数・Method ①/② 待機ループ回数反映の動画タイムラインスケジューラ（`buildVideoExportSchedule`）、および Mode A 用 3D カメラ逆変換投影（`resolveOrderedProjectedSlideObjects`） |
+| `src/main/pptx/ooxmlXml.ts` / `ooxmlThemeAndStyle.ts` / `ooxmlSmartArtAndChart.ts` / `pptxImporter.ts` | **Phase 6A `.pptx` OOXML フルインポータ（`SPEC.md` §8.1）**。スライド→AP 展開、`advClick="0"` 自動進行、4 段階 Morph 統合、SmartArt 分解、OMML 数式・グラフ・表・SVG/WDP/音声/タイミング変換＋変換レポート生成 |
+| `src/main/pptx/ooxmlPackageBuilder.ts` | **ECMA-376 OOXML `.pptx` パッケージビルダー**。`[Content_Types].xml`・マスター／レイアウト／テーマ・メディア重複排除・ネイティブグラフ登録・決定論的 `<a16:creationId>` GUID 生成 |
+| `src/main/pptx/pptxExporterModeA.ts` | **Phase 6B `.pptx` モード A エクスポータ（`SPEC.md` §8.2）**。各 AP 到達状態 1 スライド出力、`<p159:morph>`＋`!!`＋`a16:creationId` 付与、3D カメラ移動・ズーム逆変換（HUD 固定維持）、および Liquid Glass の「①ぼかし背景焼き込み PNG 埋め込み（GPU WebGL2 優先＋ヘッドレス用ソフトウェアぼかしフォールバック）」「②シンプル半透明図形変換」選択出力 |
+| `src/main/pptx/pptxExporterModeB.ts` | **Phase 6B `.pptx` モード B エクスポータ（`SPEC.md` §8.2）**。各 AP 区間を `WebGL2Compositor`＋`evaluateProjectAtState` でオフライン描画＆`ffmpeg-static` H.264/AAC MP4 エンコードし、ポスター画像＋自動再生 `<p:timing>` 付きで各スライド全面へ埋め込み |
+| `src/main/export/videoExporter.ts` / `src/main/export/pngEncoder.ts` | **動画エンコーダ・オフライン音声ミキサー・`ffprobe` 検証器（`SPEC.md` §8.3）**。`ffmpeg-static` による MP4（H.264/AAC）・WebM（VP9/Opus）ストリーミング書き出し（WebGL bottom-up `-vf vflip`・静的 AP 停止フレーム再利用・バックプレッシャ・キャンセル対応）、48kHz ステレオオフライン PCM ミキサー（WAV/MP3/OGG/AAC/動画音声・Mute/Solo・トリム・フェード・AP ループ対応）、および `ffprobe-static` 検査 `probeMediaFile` |
+| `src/main/export/documentExporter.ts` | **PDF・PNG 連番エクスポータ（`SPEC.md` §8.3）**。`pdf-lib` を用いた AP 到達状態ごとの PDF 書き出し（`exportPdfFile`）および連番 PNG 書き出し（`exportPngSequence`） |
+| `src/main/export/exportCoordinator.ts` / `src/renderer/engine/export/OfflineWebGLRenderer.ts` / `src/renderer/engine/webgl/Compositor.ts` | **オフライン WebGL2 レンダラブリッジ＆統合コーディネータ**。メインウィンドウのプレビュー状態を乱さずに専用オフスクリーン `WebGL2Compositor` で任意解像度（FHD/4K 等）のフレーム・非同期素材ロード待ち・Liquid Glass 個別レイヤー切り出し PNG を取得し、リアルタイム進捗・キャンセル・保存先フォルダ表示を制御 |
+| `src/renderer/components/dialogs/ExportDialogModal.tsx` / `PptxImportReportModal.tsx` / `TopToolbar.tsx` / `WorkspaceDialogs.tsx` | **インポート／エクスポート UI 統合**。上部ツールバーの `Import PPTX` / `Export` ボタン、全 6 形式対応エクスポート設定モーダル（モード A ガラス 2 方式切替・解像度/FPS/品質・AP 停止秒数／ループ回数の一括／個別指定・リアルタイム進捗バー・キャンセル・保存先表示＆フォルダを開く） |
 
 ---
 
 ## 3. 実装上採用した重要な設計判断・制約・注意点
 
-1. **Morph 同一オブジェクト統合と `advClick="0"` 音声連動スライドの連続展開**
-   - PowerPoint の連続 Morph スライドをスライドごとに別オブジェクトとして複製するとタイムラインが破綻するため、`!!` 命名 → `a16:creationId` → `cNvPr name`（距離・テキスト内容による曖昧性解消）→ 同一画像／テキスト／数式の 4 段階で前スライド要素と照合し、既存 `ObjectClip` を連続延長しつつ差分プロパティのみを絶対指定 `To` `AnimationClip` として生成する設計とした。
-   - `advClick="0"` が指定されたスライドはアクションポイント（AP）を挿入せず自動進行区間として展開し、クリック待ちスライドのみに AP を配置することで、`test1.pptx`（85スライド全自動進行）や `test2.pptx`（AP＋自動進行ハイブリッド）が Rehearsal / Presentation モードで意図通り動作する。
-2. **SmartArt 分解と OMML 数式精度**
-   - `ppt/diagrams/drawing*.xml` が存在する場合は PowerPoint の確定レイアウト座標・`<a:custGeom>` パスをそのまま個別編集可能な図形・テキスト・接続線に分解し、`drawing*.xml` がない場合は `data*.xml`＋`layout*.xml` から Cycle / Pyramid / Hierarchy / Matrix / Chevron / Process / List の各トポロジーへ自動レイアウト分解する。
-   - PowerPoint の OMML 数式では `√` と後続文字が別々の `<m:r>` ランに分割されるケース（例：`test1.pptx` Slide 19 の `√` + `3`）があるため、結合後に `\sqrt{}3` → `\sqrt{3}` へ正規化してオフライン MathJax SVG で正しく描画されるようにした。
-3. **テスト実行環境の注意（Phase 1〜6A 共通）**
+1. **ライブ描画とオフライン書き出しの 100% 同一パイプライン共有**
+   - `WebGL2Compositor.renderFrame` に `outputWidth` / `outputHeight` 指定および `hasPendingAsyncAssets()`・`renderIsolatedGlassCropCanvas()` を拡張し、Renderer 内の専用オフスクリーンコンテキスト（`OfflineWebGLRendererWorker`）経由で全エクスポート形式が同一の WebGL2 マルチパスシェーダー（多層 Liquid Glass・3D カメラ・ステンシル Clip・HUD・MathJax・チャート）を使用するようにした。
+   - WebGL の `readPixels`（bottom-up RGBA）は JS 側での行反転を行わず `ffmpeg-static` の `-vf vflip` へ直接パイプする設計とし、さらに静的 AP 停止区間では同一 RGBA バッファを再利用することでエンコード速度を大幅に最適化した。
+2. **Mode A `.pptx` のガラス表現 2 方式とカメラ逆変換**
+   - 方式①（`baked-blur`）では対象ガラスレイヤーより背面の全オブジェクト（下層ガラス含む）を描画した FBO に対して Dual-Kawase ブラーを実行し、対象オブジェクトのみを透明 FBO 上で Liquid Glass シェーダー描画して切り出した RGBA PNG を埋め込む。テキスト・数式・コード・グラフにガラス背景がある場合は背面 `<p:pic>` として配置し、前面テキストの再編集性を 100% 維持している。
+   - 方式②（`simple-translucent`）では PNG を一切生成せず OOXML 半透明 `<a:solidFill><a:alpha>` とリム枠線へ変換するため、軽量かつ PowerPoint 側での再編集に最適である。
+3. **テスト実行環境の注意（全フェーズ共通）**
    - **Playwright Electron E2E テスト（`npm run test:e2e`）は Electron GUI ウィンドウを起動するため、必ずサンドボックス外で実行すること**。
    - `tests/unit/codeQualityGate.test.ts` により、`src/` 配下の `TODO` / `FIXME` および空アロー関数 `() => {}` は単体テストで自動失敗となる。
+   - `pdf-lib` を Vitest 単体テストで呼び出すファイルは `jsdom` のクロスレルム `Uint8Array` 判定エラーを避けるため `// @vitest-environment node` または `new Uint8Array(...)` を使用すること。
 
 ---
 
-## 4. 未解決の課題・既知のバグ・Phase 6B への申し送り事項
+## 4. 未解決の課題・既知のバグ・Phase 7 への申し送り事項
 
-- **既知のバグ・未解決エラー**：Phase 1 〜 Phase 6A スコープにおいて未解決のバグ・型エラー・テスト失敗は **0件**。
-- **Phase 6B（`.pptx` デュアルモードエクスポート・MP4/WebM 動画・PDF・PNG 連番書き出し）への申し送り事項**：
-  1. **`.pptx` エクスポート（デュアルモード：`SPEC.md` §8.2）**：
-     - **モード A（構造維持・近似変換：`src/main/pptx/pptxExporterModeA.ts`）**：各 AP 到達状態のみを 1 スライドとして出力し、AP 間に `<p159:morph>`（および同一オブジェクト識別用 `!!` / `a16:creationId`）を付与、カメラ移動／ズームの逆変換配置、Liquid Glass の「①ぼかし背景焼き込み PNG 埋め込み」「②シンプル半透明変換」選択出力を実装すること。書き出した `.pptx` は Phase 6A で実装済みの `importPptxFromFile` で再インポートしてラウンドトリップ整合性を検証できる。
-     - **モード B（ビジュアル完全再現：`src/main/pptx/pptxExporterModeB.ts`）**：各 AP 区間を既存の同一 `WebGL2Compositor`＋`evaluateProjectAtState` パイプラインでオフラインフレーム描画＋`ffmpeg-static` で MP4 エンコードし、スライド全面に自動再生埋め込みすること。
-  2. **動画（MP4 / WebM）・PDF・PNG 連番書き出し（`SPEC.md` §8.3）**：
-     - `src/main/export/videoExporter.ts`：`ffmpeg-static` / `ffprobe-static` を用いた解像度（FHD / 4K 等）・FPS（30 / 60fps）・AP 停止秒数（`exportHoldSeconds`）および待機ループ回数（`exportLoopCycles`）反映の動画書き出し＋オフライン音声合成。
-     - `src/main/export/documentExporter.ts`：`pdf-lib` を用いた AP 到達状態ごとの PDF 書き出しおよび PNG 連番書き出し。
-  3. **UI・IPC 統合**：
-     - 上部ツールバーのエクスポートメニュー／ダイアログから `.pptx`（モード A：ガラス焼き込み／半透明選択、モード B）・MP4 / WebM・PDF・PNG 連番を進行プログレス付きで実行できるようにし、完了レポート／保存先通知まで接続すること。
+- **既知のバグ・未解決エラー**：Phase 1 〜 Phase 6 スコープにおいて未解決のバグ・型エラー・テスト失敗は **0件**。
+- **Phase 7（総合テスト・高負荷耐久検証・品質仕上げ・`TEST_REPORT.md` 完成）への申し送り事項**：
+  1. **起動・複数解像度 UI 自動検証**：`1280×720`、`1920×1080`、`2560×1440` × ライト／ダーク × デュアルビュー × ペイン折りたたみ／フローティング分離状態の全パターンでスクリーンショット撮影＋DOM バウンディングボックス自動検査（文字切れ・ボタン重なり・はみ出しゼロ確認）を実施すること。
+  2. **全オブジェクト・機能網羅マトリクス検証**：全 9 種オブジェクト＋Liquid Glass＋3D 空間／カメラ／HUD＋タイムライン To/By＋AP 方式①②＋外部スクリプト＋`.slv`/`.slvz` 往復＋`.pptx` 双方向・動画・PDF・PNG の総合検証を完了すること。
+  3. **高負荷・低スペック耐久ベンチマーク**：4K〜8K 画像＋多層 Liquid Glass＋100 個超オブジェクト＋`.glb` 3D モデル同時配置プロジェクトで、`Full` / `1/2` / `1/4` / `エフェクトバイパス ON` ごとの実測 FPS・フレームタイム比較、ソフトウェアレンダリング相当環境でのタイムベース同期確認、および反復再生・編集ループでのメモリリーク検証を実施すること。
+  4. **最終レポート作成**：全エビデンス（実測値テーブル・スクリーンショット・検証ログ）をまとめた `TEST_REPORT.md` を作成し、`PROGRESS.md` を最終更新して `git tag phase-7-done` を作成すること。
 
 ---
 
-## 5. 次に着手すべきフェーズ（Phase 6B）の開始手順
+## 5. 次に着手すべきフェーズ（Phase 7）の開始手順
 
-次チャットで Phase 6B を開始する際は、以下の手順で着手すること：
+次チャットで Phase 7 を開始する際は、以下の手順で着手すること：
 
 1. **仕様・進捗・セーブポイントの確認**
-   - `SPEC.md`（特に §8.2「`.pptx` エクスポート仕様」・§8.3「動画・PDF・画像連番エクスポート仕様」）、`IMPLEMENTATION_PLAN.md`（§5 Phase 6）、および本 `PROGRESS.md` を読み込む。
-   - `git status` および `git tag` で `phase-6a-done` セーブポイント上にいること、および `npm run build && npm run test:unit`（10ファイル／49テスト）がクリーンに PASS することを確認する。
-2. **Phase 6B 実装タスク**
-   - `src/main/pptx/pptxExporterModeA.ts`・`src/main/pptx/pptxExporterModeB.ts`、および `src/main/export/videoExporter.ts`・`src/main/export/documentExporter.ts` を実装し、オフライン WebGL2 レンダラブリッジ・エクスポート設定モーダル UI・進捗 IPC を接続する。
-3. **Phase 6B 完了ゲートの検証とセーブポイント作成**
-   - モード A（ガラス焼き込み PNG／半透明の両方式）＆モード B `.pptx` 出力と `importPptxFromFile` 再インポート検証、MP4 / WebM の `ffprobe` 解像度・FPS・尺・音声ストリーム検証、PDF ページ数／サイズ検証、PNG 連番検証を含む単体＆Playwright Electron E2E テスト（および既存 Phase 1〜6A 全テストのデグレゼロ確認）がすべて PASS したことを確認後、`PROGRESS.md` を更新し `git tag phase-6-done` を作成する。
+   - `SPEC.md`、`IMPLEMENTATION_PLAN.md`（§5 Phase 7）、および本 `PROGRESS.md` を読み込む。
+   - `git status` および `git tag` で `phase-6-done` セーブポイント上にいること、および `npm run build && npm run test:unit`（11 ファイル／54 テスト）と `npm run test:e2e`（24 シナリオ）がクリーンに PASS することを確認する。
+2. **Phase 7 総合検証＆ベンチマーク実装・実行**
+   - 多解像度 UI 検査、総合実践シナリオ、高負荷・低スペック耐久＆メモリリーク検証 E2E スイートを実装・実行し、発見された不具合や UI レイアウト崩れがあればすべて修正して再検証する。
+3. **`TEST_REPORT.md`・`PROGRESS.md` 完成＆最終タグ作成**
+   - 実測エビデンスとスクリーンショットを `TEST_REPORT.md` にまとめ、`PROGRESS.md` を更新して `git tag phase-7-done` を作成する。

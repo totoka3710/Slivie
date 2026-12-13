@@ -92,6 +92,9 @@ export interface RenderFrameParams {
   muteVideos?: boolean;
   /** Blackout mode (SPEC.md §7.2): clears output to pure #000000 and pauses video textures */
   blackout?: boolean;
+  /** Optional explicit offline export resolution (overrides previewQuality scaling) */
+  outputWidth?: number;
+  outputHeight?: number;
 }
 
 export interface CompositorDrawStats {
@@ -379,6 +382,376 @@ export class WebGL2Compositor {
     this.videoManager.pauseAllVideos();
   }
 
+  hasPendingAsyncAssets(): boolean {
+    return (
+      this.textureCache.hasPendingLoads() ||
+      this.proceduralCache.hasPendingLoads() ||
+      this.videoManager.hasPendingLoads() ||
+      this.model3dRenderer.hasPendingLoads()
+    );
+  }
+
+  /**
+   * Reads the full rendered `accumFbo` frame as bottom-up RGBA Uint8Array (size = fboW * fboH * 4).
+   * Designed for zero-copy streaming into FFmpeg with `-vf vflip`.
+   */
+  readAccumFrameRgba(reusableBuffer?: Uint8Array): Uint8Array {
+    if (!this.accumFbo) {
+      return new Uint8Array(0);
+    }
+    const gl = this.gl;
+    const w = this.accumFbo.width;
+    const h = this.accumFbo.height;
+    const byteLen = w * h * 4;
+    const buf =
+      reusableBuffer && reusableBuffer.byteLength === byteLen
+        ? reusableBuffer
+        : new Uint8Array(byteLen);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.accumFbo.fbo);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return buf;
+  }
+
+  /**
+   * Renders ONLY the Liquid Glass surface of `targetObjectId` over the exact blurred backdrop
+   * of all layers strictly behind it (supporting multi-layer Glass-over-Glass), crops to its
+   * projected bounding box, and returns a top-down 2D canvas ready for PNG encoding (PPTX Mode A).
+   */
+  renderIsolatedGlassCropCanvas(params: {
+    project: SlivieProject;
+    evaluatedScene: EvaluatedSceneSnapshot;
+    assetStatuses: Record<string, AssetAvailabilityInfo>;
+    targetObjectId: string;
+    cropLeft: number;
+    cropTop: number;
+    cropWidth: number;
+    cropHeight: number;
+    outputWidth?: number;
+    outputHeight?: number;
+    suppressOverlayAndStroke?: boolean;
+  }): HTMLCanvasElement | null {
+    const {
+      project,
+      evaluatedScene,
+      assetStatuses,
+      targetObjectId,
+      cropLeft,
+      cropTop,
+      cropWidth,
+      cropHeight,
+      outputWidth,
+      outputHeight,
+      suppressOverlayAndStroke = true,
+    } = params;
+    const gl = this.gl;
+    const canvasW = project.settings.width;
+    const canvasH = project.settings.height;
+    this.lastCanvasWidth = canvasW;
+    this.lastCanvasHeight = canvasH;
+    this.framePlaybackSpeed = 0;
+    this.frameAudioDirection = 'normal';
+    this.frameMuteVideos = true;
+    this.frameActiveTrackByObjId = evaluatedScene.activeTrackIdByObjId;
+
+    const fboW = Math.max(16, Math.round(outputWidth ?? canvasW));
+    const fboH = Math.max(16, Math.round(outputHeight ?? canvasH));
+    const q = fboW / Math.max(1, canvasW);
+
+    this.ensureFramebuffers(fboW, fboH);
+    this.ensureTransitionFramebuffers(fboW, fboH);
+    const accum = this.accumFbo!;
+    const isoFbo = this.transitionToFbo!;
+
+    const {
+      trackRankByObjId,
+      insertionOrderByObjId,
+      clipStartTimeByObjId,
+      isTrackMutedByObjId,
+    } = this.buildObjectRankMaps(project, evaluatedScene, evaluatedScene.timelineTime);
+    const activeVideoObjectIds = new Set<string>();
+
+    const captured: {
+      found: boolean;
+      obj?: SceneObject;
+      worldMat?: Mat4;
+      viewProjMat?: Mat4;
+      cameraPosGl?: Vec3;
+      mvpMat?: Mat4;
+      viewModelDirMat?: Float32Array;
+      clipStartTime?: number;
+      isTrackMuted?: boolean;
+    } = { found: false };
+
+    const camEval = evaluatedScene.cameraEvaluation;
+    this.renderWorldPassIntoTarget({
+      targetFbo: accum,
+      camera: camEval.resolvedCamera,
+      project,
+      resolvedScene: evaluatedScene,
+      assetStatuses,
+      currentTime: evaluatedScene.timelineTime,
+      isPlaying: false,
+      fboW,
+      fboH,
+      qualityScale: q,
+      effectBypass: false,
+      trackRankByObjId,
+      insertionOrderByObjId,
+      clipStartTimeByObjId,
+      isTrackMutedByObjId,
+      activeVideoObjectIds,
+      stopBeforeObjectId: targetObjectId,
+      capturedTarget: captured,
+    });
+
+    if (!captured.found) {
+      this.renderHudPassIntoTarget({
+        targetFbo: accum,
+        project,
+        resolvedScene: evaluatedScene,
+        assetStatuses,
+        currentTime: evaluatedScene.timelineTime,
+        isPlaying: false,
+        fboW,
+        fboH,
+        qualityScale: q,
+        effectBypass: false,
+        trackRankByObjId,
+        clipStartTimeByObjId,
+        isTrackMutedByObjId,
+        activeVideoObjectIds,
+        stopBeforeObjectId: targetObjectId,
+        capturedTarget: captured,
+      });
+    }
+
+    if (!captured.found || !captured.obj || !captured.mvpMat || !captured.viewModelDirMat || !captured.worldMat || !captured.viewProjMat || !captured.cameraPosGl) {
+      return null;
+    }
+
+    const targetObj = suppressOverlayAndStroke
+      ? ({
+          ...captured.obj,
+          material: {
+            ...captured.obj.material,
+            stroke: { ...captured.obj.material.stroke, enabled: false },
+          },
+        } as SceneObject)
+      : captured.obj;
+
+    // Run Dual-Kawase blur on the accumulated scene strictly behind targetObj
+    const backdropTex = this.runBackdropBlurPass(
+      accum,
+      targetObj.material.glass.backdropBlur,
+      q,
+      fboW,
+      fboH,
+    );
+
+    // Clear isoFbo to fully transparent (0,0,0,0) and render ONLY targetObj's Liquid Glass pass
+    gl.bindFramebuffer(gl.FRAMEBUFFER, isoFbo.fbo);
+    gl.viewport(0, 0, fboW, fboH);
+    gl.disable(gl.STENCIL_TEST);
+    gl.disable(gl.DEPTH_TEST);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(
+      gl.SRC_ALPHA,
+      gl.ONE_MINUS_SRC_ALPHA,
+      gl.ONE,
+      gl.ONE_MINUS_SRC_ALPHA,
+    );
+
+    gl.useProgram(this.objProgram);
+    this.uploadObjectGeometryUniforms(
+      targetObj,
+      captured.mvpMat,
+      captured.viewModelDirMat,
+      false,
+      true,
+      q,
+    );
+    this.uploadObjectMaterialUniforms(
+      targetObj,
+      project,
+      assetStatuses,
+      evaluatedScene.timelineTime,
+      false,
+      captured.clipStartTime ?? 0,
+      captured.isTrackMuted ?? false,
+      activeVideoObjectIds,
+      fboW,
+      fboH,
+      true,
+      backdropTex,
+      q,
+      false,
+    );
+    if (suppressOverlayAndStroke) {
+      gl.uniform1i(gl.getUniformLocation(this.objProgram, 'u_overlayEnabled'), 0);
+    }
+
+    gl.bindVertexArray(this.unitQuadVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.bindVertexArray(null);
+
+    return this.extractCropCanvasFromFbo(
+      isoFbo,
+      cropLeft,
+      cropTop,
+      cropWidth,
+      cropHeight,
+      canvasW,
+      canvasH,
+    );
+  }
+
+  /**
+   * Renders a single object (such as a 3D GLTF model) in isolation onto a transparent canvas
+   * cropped to its projected bounding box (used by PPTX Mode A).
+   */
+  renderIsolatedObjectCropCanvas(params: {
+    project: SlivieProject;
+    evaluatedScene: EvaluatedSceneSnapshot;
+    assetStatuses: Record<string, AssetAvailabilityInfo>;
+    targetObjectId: string;
+    cropLeft: number;
+    cropTop: number;
+    cropWidth: number;
+    cropHeight: number;
+    outputWidth?: number;
+    outputHeight?: number;
+  }): HTMLCanvasElement | null {
+    const {
+      project,
+      evaluatedScene,
+      assetStatuses,
+      targetObjectId,
+      cropLeft,
+      cropTop,
+      cropWidth,
+      cropHeight,
+      outputWidth,
+      outputHeight,
+    } = params;
+    const targetObj = evaluatedScene.objects[targetObjectId];
+    if (!targetObj) return null;
+
+    const gl = this.gl;
+    const canvasW = project.settings.width;
+    const canvasH = project.settings.height;
+    const fboW = Math.max(16, Math.round(outputWidth ?? canvasW));
+    const fboH = Math.max(16, Math.round(outputHeight ?? canvasH));
+    const q = fboW / Math.max(1, canvasW);
+
+    this.ensureFramebuffers(fboW, fboH);
+    this.ensureTransitionFramebuffers(fboW, fboH);
+    const isoFbo = this.transitionToFbo!;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, isoFbo.fbo);
+    gl.viewport(0, 0, fboW, fboH);
+    gl.disable(gl.STENCIL_TEST);
+    gl.disable(gl.DEPTH_TEST);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clearStencil(0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+
+    const cam = evaluatedScene.cameraEvaluation.resolvedCamera;
+    const camMatrices = computeCameraMatrices(cam, canvasW, canvasH);
+    const worldMat = computeWorldMat4(targetObjectId, evaluatedScene.objects);
+    const isHud = evaluatedScene.effectiveSpaceByObjId[targetObjectId] === 'hud';
+    const viewProjMat = isHud
+      ? mat4OrthoCanvas(canvasW, canvasH)
+      : camMatrices.viewProjMat;
+    const mvpMat = mat4Multiply(viewProjMat, worldMat);
+    const viewModelDirMat = mat4ExtractUpper3x3(
+      isHud ? worldMat : mat4Multiply(camMatrices.viewMat, worldMat),
+    );
+
+    this.renderSingleObject({
+      targetFbo: isoFbo,
+      obj: targetObj,
+      worldMat,
+      viewProjMat,
+      cameraPosGl: isHud
+        ? { x: canvasW * 0.5, y: -canvasH * 0.5, z: 2000 }
+        : camMatrices.position,
+      mvpMat,
+      viewModelDirMat,
+      project,
+      assetStatuses,
+      currentTime: evaluatedScene.timelineTime,
+      isPlaying: false,
+      clipStartTime: 0,
+      isTrackMuted: true,
+      activeVideoObjectIds: new Set<string>(),
+      fboW,
+      fboH,
+      qualityScale: q,
+      effectBypass: true,
+      stencilLevel: 0,
+    });
+
+    return this.extractCropCanvasFromFbo(
+      isoFbo,
+      cropLeft,
+      cropTop,
+      cropWidth,
+      cropHeight,
+      canvasW,
+      canvasH,
+    );
+  }
+
+  private extractCropCanvasFromFbo(
+    fbo: FramebufferBundle,
+    cropLeft: number,
+    cropTop: number,
+    cropWidth: number,
+    cropHeight: number,
+    canvasW: number,
+    canvasH: number,
+  ): HTMLCanvasElement | null {
+    const gl = this.gl;
+    const sx = fbo.width / Math.max(1, canvasW);
+    const sy = fbo.height / Math.max(1, canvasH);
+
+    const pxLeft = Math.max(0, Math.min(fbo.width - 1, Math.floor(cropLeft * sx)));
+    const pxTop = Math.max(0, Math.min(fbo.height - 1, Math.floor(cropTop * sy)));
+    const pxW = Math.max(
+      2,
+      Math.min(fbo.width - pxLeft, Math.ceil(cropWidth * sx)),
+    );
+    const pxH = Math.max(
+      2,
+      Math.min(fbo.height - pxTop, Math.ceil(cropHeight * sy)),
+    );
+
+    const glY = Math.max(0, fbo.height - (pxTop + pxH));
+    const rawBottomUp = new Uint8Array(pxW * pxH * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo.fbo);
+    gl.readPixels(pxLeft, glY, pxW, pxH, gl.RGBA, gl.UNSIGNED_BYTE, rawBottomUp);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = pxW;
+    outCanvas.height = pxH;
+    const ctx = outCanvas.getContext('2d');
+    if (!ctx) return null;
+
+    const imgData = ctx.createImageData(pxW, pxH);
+    const rowBytes = pxW * 4;
+    for (let y = 0; y < pxH; y++) {
+      const srcRow = (pxH - 1 - y) * rowBytes;
+      const dstRow = y * rowBytes;
+      imgData.data.set(rawBottomUp.subarray(srcRow, srcRow + rowBytes), dstRow);
+    }
+    ctx.putImageData(imgData, 0, 0);
+    return outCanvas;
+  }
+
   /**
    * Reads an RGBA pixel [0..255] from `accumFbo` at logical project canvas coordinates
    * (0..settings.width left-to-right, 0..settings.height top-to-bottom).
@@ -433,6 +806,8 @@ export class WebGL2Compositor {
       audioDirection = 'normal',
       muteVideos = false,
       blackout = false,
+      outputWidth,
+      outputHeight,
     } = params;
     const gl = this.gl;
     const resolvedScene =
@@ -449,9 +824,15 @@ export class WebGL2Compositor {
     this.lastCanvasWidth = canvasW;
     this.lastCanvasHeight = canvasH;
 
-    const q = qualityToMultiplier(previewQuality);
-    const fboW = Math.max(16, Math.round(canvasW * q));
-    const fboH = Math.max(16, Math.round(canvasH * q));
+    const q = outputWidth
+      ? outputWidth / Math.max(1, canvasW)
+      : qualityToMultiplier(previewQuality);
+    const fboW = outputWidth
+      ? Math.max(16, Math.round(outputWidth))
+      : Math.max(16, Math.round(canvasW * q));
+    const fboH = outputHeight
+      ? Math.max(16, Math.round(outputHeight))
+      : Math.max(16, Math.round(canvasH * q));
 
     this.ensureFramebuffers(fboW, fboH);
     if (this.canvas.width !== fboW || this.canvas.height !== fboH) {
@@ -759,6 +1140,18 @@ export class WebGL2Compositor {
     clipStartTimeByObjId: Map<string, number>;
     isTrackMutedByObjId: Map<string, boolean>;
     activeVideoObjectIds: Set<string>;
+    stopBeforeObjectId?: string;
+    capturedTarget?: {
+      found: boolean;
+      obj?: SceneObject;
+      worldMat?: Mat4;
+      viewProjMat?: Mat4;
+      cameraPosGl?: Vec3;
+      mvpMat?: Mat4;
+      viewModelDirMat?: Float32Array;
+      clipStartTime?: number;
+      isTrackMuted?: boolean;
+    };
   }): { rendered: string[]; culled: string[] } {
     const {
       targetFbo,
@@ -777,6 +1170,8 @@ export class WebGL2Compositor {
       clipStartTimeByObjId,
       isTrackMutedByObjId,
       activeVideoObjectIds,
+      stopBeforeObjectId,
+      capturedTarget,
     } = params;
 
     const gl = this.gl;
@@ -857,10 +1252,24 @@ export class WebGL2Compositor {
       });
 
       for (const item of sortedItems) {
+        if (capturedTarget?.found) return;
         const node = item.obj;
         const mvpMat = mat4Multiply(camMatrices.viewProjMat, item.worldMat);
         const viewModelMat = mat4Multiply(camMatrices.viewMat, item.worldMat);
         const viewModelDirMat = mat4ExtractUpper3x3(viewModelMat);
+
+        if (stopBeforeObjectId && node.id === stopBeforeObjectId && capturedTarget) {
+          capturedTarget.found = true;
+          capturedTarget.obj = node;
+          capturedTarget.worldMat = item.worldMat;
+          capturedTarget.viewProjMat = camMatrices.viewProjMat;
+          capturedTarget.cameraPosGl = camMatrices.position;
+          capturedTarget.mvpMat = mvpMat;
+          capturedTarget.viewModelDirMat = viewModelDirMat;
+          capturedTarget.clipStartTime = clipStartTimeByObjId.get(node.id) ?? 0;
+          capturedTarget.isTrackMuted = isTrackMutedByObjId.get(node.id) ?? false;
+          return;
+        }
 
         const clippedChildren = clippedChildrenByParent.get(node.id);
         const hasClippedChildren =
@@ -1018,6 +1427,18 @@ export class WebGL2Compositor {
     clipStartTimeByObjId: Map<string, number>;
     isTrackMutedByObjId: Map<string, boolean>;
     activeVideoObjectIds: Set<string>;
+    stopBeforeObjectId?: string;
+    capturedTarget?: {
+      found: boolean;
+      obj?: SceneObject;
+      worldMat?: Mat4;
+      viewProjMat?: Mat4;
+      cameraPosGl?: Vec3;
+      mvpMat?: Mat4;
+      viewModelDirMat?: Float32Array;
+      clipStartTime?: number;
+      isTrackMuted?: boolean;
+    };
   }): string[] {
     const {
       targetFbo,
@@ -1034,6 +1455,8 @@ export class WebGL2Compositor {
       clipStartTimeByObjId,
       isTrackMutedByObjId,
       activeVideoObjectIds,
+      stopBeforeObjectId,
+      capturedTarget,
     } = params;
 
     const gl = this.gl;
@@ -1086,22 +1509,37 @@ export class WebGL2Compositor {
     const renderedIds: string[] = [];
 
     const renderHudSubtree = (node: SceneObject, stencilLevel: number): void => {
+      if (capturedTarget?.found) return;
       const worldMat = computeWorldMat4(node.id, resolvedObjects);
       const mvpMat = mat4Multiply(hudOrthoProj, worldMat);
       const viewModelDirMat = mat4ExtractUpper3x3(
         mat4Multiply(identityView, worldMat),
       );
+      const hudCamPos: Vec3 = {
+        x: project.settings.width * 0.5,
+        y: -project.settings.height * 0.5,
+        z: 2000,
+      };
+
+      if (stopBeforeObjectId && node.id === stopBeforeObjectId && capturedTarget) {
+        capturedTarget.found = true;
+        capturedTarget.obj = node;
+        capturedTarget.worldMat = worldMat;
+        capturedTarget.viewProjMat = hudOrthoProj;
+        capturedTarget.cameraPosGl = hudCamPos;
+        capturedTarget.mvpMat = mvpMat;
+        capturedTarget.viewModelDirMat = viewModelDirMat;
+        capturedTarget.clipStartTime = clipStartTimeByObjId.get(node.id) ?? 0;
+        capturedTarget.isTrackMuted = isTrackMutedByObjId.get(node.id) ?? false;
+        return;
+      }
 
       this.renderSingleObject({
         targetFbo,
         obj: node,
         worldMat,
         viewProjMat: hudOrthoProj,
-        cameraPosGl: {
-          x: project.settings.width * 0.5,
-          y: -project.settings.height * 0.5,
-          z: 2000,
-        },
+        cameraPosGl: hudCamPos,
         mvpMat,
         viewModelDirMat,
         project,

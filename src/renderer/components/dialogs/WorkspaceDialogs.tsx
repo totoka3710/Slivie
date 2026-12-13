@@ -21,6 +21,7 @@ import {
   serializeTableToTsv,
 } from '@renderer/engine/webgl/renderers/ChartRenderer';
 import { PptxImportReportModal } from './PptxImportReportModal';
+import { ExportDialogModal } from './ExportDialogModal';
 
 export const WorkspaceDialogs: React.FC = () => {
   const activeDialog = useUIStore((s) => s.activeDialog);
@@ -49,6 +50,9 @@ export const WorkspaceDialogs: React.FC = () => {
       )}
       {activeDialog === 'pptxImportReport' && (
         <PptxImportReportModal onClose={close} />
+      )}
+      {activeDialog === 'exportProject' && (
+        <ExportDialogModal onClose={close} />
       )}
     </div>
   );

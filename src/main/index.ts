@@ -19,7 +19,9 @@ import {
 } from '@shared/ipc/channels';
 import { MaterialPreset, SlivieProject } from '@shared/schema/project';
 import { PptxImportOptions } from '@shared/schema/pptxReport';
+import { ExportJobRequest } from '@shared/schema/export';
 import { importPptxFromFile } from './pptx/pptxImporter';
+import { ExportCoordinator } from './export/exportCoordinator';
 import {
   evaluateProjectAssetsAvailability,
   importMediaFiles,
@@ -794,6 +796,27 @@ function registerIpcHandlers(wm: WindowManager): void {
           error: err instanceof Error ? err.message : String(err),
         };
       }
+    },
+  );
+
+  // Phase 6B: Unified Export Coordinator (PPTX Mode A/B, MP4/WebM, PDF, PNG Sequence)
+  const exportCoordinator = new ExportCoordinator(wm);
+
+  ipcMain.handle(
+    IPC_CHANNELS.EXPORT_START,
+    async (_event, request: ExportJobRequest) => {
+      return exportCoordinator.runExport(request);
+    },
+  );
+
+  ipcMain.handle(IPC_CHANNELS.EXPORT_CANCEL, async (_event, jobId: string) => {
+    return exportCoordinator.cancelJob(jobId);
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.EXPORT_REVEAL,
+    async (_event, targetPath: string) => {
+      return exportCoordinator.revealInFolder(targetPath);
     },
   );
 }

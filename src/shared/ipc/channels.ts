@@ -9,6 +9,13 @@ import {
   PptxImportOptions,
   PptxImportReport,
 } from '../schema/pptxReport';
+import {
+  ExportJobRequest,
+  ExportProgressEvent,
+  ExportResult,
+  OfflineRenderCommand,
+  OfflineRenderResponse,
+} from '../schema/export';
 
 export type DetachablePaneId = 'left' | 'inspector' | 'timeline' | 'viewport-free';
 
@@ -218,6 +225,16 @@ export interface SlivieBridgeAPI {
     explicitPath?: string;
     options?: PptxImportOptions;
   }) => Promise<ImportPptxResult>;
+
+  // Phase 6B: Dual-Mode PPTX / Video (MP4, WebM) / PDF / PNG Sequence Export (SPEC.md §8.2, §8.3)
+  startExport: (request: ExportJobRequest) => Promise<ExportResult>;
+  cancelExport: (jobId: string) => Promise<boolean>;
+  revealExportPath: (targetPath: string) => Promise<boolean>;
+  onExportProgress: (callback: (event: ExportProgressEvent) => void) => () => void;
+  onExportRenderCommand: (
+    callback: (command: OfflineRenderCommand) => void,
+  ) => () => void;
+  sendExportRenderResponse: (response: OfflineRenderResponse) => void;
 }
 
 export const IPC_CHANNELS = {
@@ -251,4 +268,10 @@ export const IPC_CHANNELS = {
   PRESENTATION_SET_AUDIENCE_FULLSCREEN: 'slivie:presentation:set-audience-fullscreen',
   PRESENTATION_FOCUS_WINDOW: 'slivie:presentation:focus-window',
   PPTX_IMPORT: 'slivie:pptx:import',
+  EXPORT_START: 'slivie:export:start',
+  EXPORT_CANCEL: 'slivie:export:cancel',
+  EXPORT_PROGRESS: 'slivie:export:progress',
+  EXPORT_REVEAL: 'slivie:export:reveal',
+  EXPORT_RENDER_COMMAND: 'slivie:export:render-command',
+  EXPORT_RENDER_RESPONSE: 'slivie:export:render-response',
 } as const;

@@ -13,6 +13,7 @@ import {
   ExternalLink,
   FileCheck2,
   FileInput,
+  FileOutput,
   FilePlus2,
   FolderOpen,
   Frame,
@@ -349,6 +350,15 @@ export const TopToolbar: React.FC = () => {
             <FileCheck2 size={14} />
           </button>
         )}
+        <button
+          className="slv-btn"
+          onClick={() => useUIStore.getState().openDialog('exportProject')}
+          title="Export (.pptx Mode A/B, MP4/WebM Video, PDF, PNG Sequence)"
+          data-testid="btn-open-export"
+        >
+          <FileOutput size={14} />
+          <span>Export</span>
+        </button>
         <button
           className="slv-btn slv-btn-icon"
           onClick={() => useUIStore.getState().openDialog('projectSettings')}

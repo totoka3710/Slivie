@@ -24,6 +24,7 @@ import {
   triggerCrossWindowUndo,
 } from './store/windowSync';
 import { useMasterPlaybackLoop } from './engine/useMasterPlaybackLoop';
+import { attachOfflineExportRendererBridge } from './engine/export/OfflineWebGLRenderer';
 import { DetachablePaneId } from '@shared/ipc/channels';
 
 export const App: React.FC = () => {
@@ -76,7 +77,11 @@ export const App: React.FC = () => {
 
     let cleanupIpc: (() => void) | undefined;
     let cleanupPresIpc: (() => void) | undefined;
+    let cleanupExportBridge: (() => void) | undefined;
     if (window.slivieApi) {
+      if (isMainWindow) {
+        cleanupExportBridge = attachOfflineExportRendererBridge();
+      }
       void window.slivieApi.getDetachedPanes().then((panes) => {
         useUIStore.getState().setDetachedPanes(panes);
       });
@@ -110,6 +115,7 @@ export const App: React.FC = () => {
       cleanupSync();
       cleanupIpc?.();
       cleanupPresIpc?.();
+      cleanupExportBridge?.();
     };
   }, [isMainWindow]);
 

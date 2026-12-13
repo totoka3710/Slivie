@@ -414,6 +414,16 @@ export class VideoTextureManager {
     return out;
   }
 
+  hasPendingLoads(): boolean {
+    for (const entry of this.entries.values()) {
+      if (entry.lastError) continue;
+      if (!entry.ready || entry.video.seeking || entry.video.readyState < 2) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   dispose(): void {
     for (const [, entry] of this.entries) {
       entry.cleanup();

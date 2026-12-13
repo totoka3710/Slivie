@@ -701,6 +701,13 @@ export class Model3DRenderer {
     return out;
   }
 
+  hasPendingLoads(): boolean {
+    for (const entry of this.entries.values()) {
+      if (entry.status === 'loading') return true;
+    }
+    return false;
+  }
+
   dispose(): void {
     for (const [, entry] of this.entries) {
       this.disposeEntry(entry);

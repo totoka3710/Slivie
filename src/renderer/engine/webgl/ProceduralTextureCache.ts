@@ -335,6 +335,13 @@ export class ProceduralTextureCache {
     return cached ? cached.texture : this.getTransparentTexture();
   }
 
+  hasPendingLoads(): boolean {
+    for (const entry of this.mathSvgImages.values()) {
+      if (!entry.ready && !entry.failed) return true;
+    }
+    return false;
+  }
+
   dispose(): void {
     const gl = this.gl;
     for (const [, entry] of this.maskEntries) {

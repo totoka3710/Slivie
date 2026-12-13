@@ -5,6 +5,10 @@ import {
   PresentationWindowStatus,
   SlivieBridgeAPI,
 } from '@shared/ipc/channels';
+import {
+  ExportProgressEvent,
+  OfflineRenderCommand,
+} from '@shared/schema/export';
 
 const slivieApi: SlivieBridgeAPI = {
   openProjectDialog: (explicitPath) =>
@@ -116,6 +120,45 @@ const slivieApi: SlivieBridgeAPI = {
 
   importPptxDialog: (params) =>
     ipcRenderer.invoke(IPC_CHANNELS.PPTX_IMPORT, params),
+
+  startExport: (request) =>
+    ipcRenderer.invoke(IPC_CHANNELS.EXPORT_START, request),
+
+  cancelExport: (jobId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.EXPORT_CANCEL, jobId),
+
+  revealExportPath: (targetPath) =>
+    ipcRenderer.invoke(IPC_CHANNELS.EXPORT_REVEAL, targetPath),
+
+  onExportProgress: (callback) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      ev: ExportProgressEvent,
+    ) => {
+      callback(ev);
+    };
+    ipcRenderer.on(IPC_CHANNELS.EXPORT_PROGRESS, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.EXPORT_PROGRESS, handler);
+    };
+  },
+
+  onExportRenderCommand: (callback) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      cmd: OfflineRenderCommand,
+    ) => {
+      callback(cmd);
+    };
+    ipcRenderer.on(IPC_CHANNELS.EXPORT_RENDER_COMMAND, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.EXPORT_RENDER_COMMAND, handler);
+    };
+  },
+
+  sendExportRenderResponse: (response) => {
+    ipcRenderer.send(IPC_CHANNELS.EXPORT_RENDER_RESPONSE, response);
+  },
 };
 
 contextBridge.exposeInMainWorld('slivieApi', slivieApi);

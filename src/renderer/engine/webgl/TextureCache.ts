@@ -219,6 +219,13 @@ export class WebGLTextureCache {
     return { texture: this.getPlaceholderWhiteTexture(), isOffline: false };
   }
 
+  hasPendingLoads(): boolean {
+    for (const entry of this.entries.values()) {
+      if (!entry.ready) return true;
+    }
+    return false;
+  }
+
   dispose(): void {
     const gl = this.gl;
     for (const [, entry] of this.entries) {

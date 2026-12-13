@@ -61,7 +61,7 @@ export interface TimelinePaneProps {
   isFloatingWindow?: boolean;
 }
 
-const TRACK_HEADER_WIDTH = 326;
+const TRACK_HEADER_WIDTH = 340;
 const RULER_HEIGHT = 28;
 const TRACK_ROW_HEIGHT = 36;
 
@@ -642,7 +642,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
   );
 
   const toolbarExtras = (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'nowrap' }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
       <button
         className="slv-btn slv-btn-icon"
         style={{ height: 23 }}
@@ -728,8 +728,8 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
         title="Preview Playback Mode (SPEC §5.6)"
         data-testid="select-playback-mode"
       >
-        <option value="continuous">Continuous Mode</option>
-        <option value="rehearsal">Rehearsal (Pause/Loop at AP)</option>
+        <option value="continuous">Continuous</option>
+        <option value="rehearsal">Rehearsal (AP)</option>
       </select>
 
       <button
@@ -1059,7 +1059,7 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                     title="Track Space Override (Inherit / World 3D / HUD Screen-Fixed)"
                     style={{
                       height: 19,
-                      width: 46,
+                      width: 54,
                       fontSize: 9.5,
                       padding: '0 2px',
                       borderColor:
@@ -1333,12 +1333,14 @@ export const TimelinePane: React.FC<TimelinePaneProps> = ({
                         ? '#10b981'
                         : isSelected
                           ? '#f59e0b'
-                          : 'rgba(245, 158, 11, 0.25)',
+                          : '#92400e',
                       border: `1px solid ${isWaiting ? '#34d399' : '#f59e0b'}`,
                       color:
-                        isWaiting || isSelected ? '#0b0e14' : '#fbbf24',
+                        isWaiting || isSelected ? '#0b0e14' : '#fef3c7',
                       fontSize: 9.5,
                       fontWeight: 700,
+                      lineHeight: 1.25,
+                      boxShadow: '0 1px 4px rgba(0, 0, 0, 0.35)',
                       cursor: 'grab',
                       zIndex: 12,
                     }}

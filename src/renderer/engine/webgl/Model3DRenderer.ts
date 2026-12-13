@@ -708,6 +708,22 @@ export class Model3DRenderer {
     return false;
   }
 
+  pruneUnusedAssets(validAssetIds: Set<string>): number {
+    let freed = 0;
+    for (const [assetId, entry] of Array.from(this.entries.entries())) {
+      if (!validAssetIds.has(assetId)) {
+        this.disposeEntry(entry);
+        this.entries.delete(assetId);
+        freed++;
+      }
+    }
+    return freed;
+  }
+
+  getCacheCount(): number {
+    return this.entries.size;
+  }
+
   dispose(): void {
     for (const [, entry] of this.entries) {
       this.disposeEntry(entry);

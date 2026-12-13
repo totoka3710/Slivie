@@ -438,27 +438,23 @@ export const FreeViewViewport: React.FC<FreeViewViewportProps> = ({
       {/* Free View Control Header */}
       <div
         className="slv-pane-header"
-        style={{ height: 29, padding: '0 8px', gap: 6 }}
+        style={{ minHeight: 29, padding: '3px 8px', rowGap: 3, columnGap: 6 }}
         data-testid="freeview-header"
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
           <Compass size={13} color="var(--accent)" />
           <span className="slv-pane-title">Free 3D View</span>
-          <span
-            style={{
-              fontSize: 10,
-              color: 'var(--text-secondary)',
-              fontVariantNumeric: 'tabular-nums',
-            }}
-            data-testid="freeview-orbit-readout"
-          >
-            Yaw {Math.round(freeViewCamera.yaw)}° · Pitch{' '}
-            {Math.round(freeViewCamera.pitch)}° · Dist{' '}
-            {Math.round(freeViewCamera.distance)}
-          </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 3,
+            flexWrap: 'wrap',
+            justifyContent: 'flex-end',
+          }}
+        >
           <button
             className="slv-btn"
             style={{ height: 21, padding: '0 6px', fontSize: 10.5 }}
@@ -650,18 +646,46 @@ export const FreeViewViewport: React.FC<FreeViewViewportProps> = ({
           />
         )}
 
+        {/* Top-Left Orbit Telemetry Pill (stays crisp & single-line even in narrow Dual View) */}
+        <div
+          style={{
+            position: 'absolute',
+            left: 8,
+            top: 8,
+            padding: '2px 7px',
+            borderRadius: 4,
+            background: 'rgba(11, 14, 20, 0.78)',
+            border: '1px solid rgba(148, 163, 184, 0.22)',
+            color: '#cbd5e1',
+            fontSize: 10,
+            fontVariantNumeric: 'tabular-nums',
+            whiteSpace: 'nowrap',
+            pointerEvents: 'none',
+            zIndex: 10,
+          }}
+          data-testid="freeview-orbit-readout"
+        >
+          Yaw {Math.round(freeViewCamera.yaw)}° · Pitch{' '}
+          {Math.round(freeViewCamera.pitch)}° · Dist{' '}
+          {Math.round(freeViewCamera.distance)}
+        </div>
+
         {/* Bottom Hint Strip */}
         <div
           style={{
             position: 'absolute',
-            left: 10,
+            left: 8,
+            right: 8,
             bottom: 8,
             padding: '2px 8px',
             borderRadius: 4,
             background: 'rgba(11, 14, 20, 0.72)',
-            color: 'var(--text-secondary)',
+            color: '#94a3b8',
             fontSize: 10,
             pointerEvents: 'none',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
           }}
         >
           Drag: Orbit · Shift+Drag / Middle: Pan · Wheel: Dolly · Click Camera Label to Inspect

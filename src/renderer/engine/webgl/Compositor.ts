@@ -111,6 +111,19 @@ export interface CompositorMediaDiagnostics {
   models3d: Record<string, Model3DDiagnosticEntry>;
 }
 
+export interface CompositorResourceStats {
+  imageTextures: number;
+  maskTextures: number;
+  overlayTextures: number;
+  mathSvgImages: number;
+  videoEntries: number;
+  model3dEntries: number;
+  fboWidth: number;
+  fboHeight: number;
+  glRenderer: string;
+  maxTextureSize: number;
+}
+
 function compileShader(
   gl: WebGL2RenderingContext,
   type: number,
@@ -272,6 +285,9 @@ export class WebGL2Compositor {
   private lastFboHeight = 0;
   private lastCanvasWidth = 1920;
   private lastCanvasHeight = 1080;
+  private lastPrunedObjectsRef: SlivieProject['objects'] | null = null;
+  private lastPrunedAssetsRef: SlivieProject['assets'] | null = null;
+  private syncPixelBuf = new Uint8Array(4);
   private framePlaybackSpeed = 1;
   private frameAudioDirection: AudioPlaybackDirection = 'normal';
   private frameMuteVideos = false;
@@ -376,6 +392,56 @@ export class WebGL2Compositor {
       videos: this.videoManager.getDiagnostics(),
       models3d: this.model3dRenderer.getDiagnostics(),
     };
+  }
+
+  getResourceStats(): CompositorResourceStats {
+    const proc = this.proceduralCache.getCacheCounts();
+    const gl = this.gl;
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    const glRenderer = dbg
+      ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? gl.getParameter(gl.RENDERER))
+      : String(gl.getParameter(gl.RENDERER) ?? 'WebGL2');
+    const maxTextureSize = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE) ?? 4096);
+    return {
+      imageTextures: this.textureCache.getCacheCount(),
+      maskTextures: proc.maskTextures,
+      overlayTextures: proc.overlayTextures,
+      mathSvgImages: proc.mathSvgImages,
+      videoEntries: this.videoManager.getCacheCount(),
+      model3dEntries: this.model3dRenderer.getCacheCount(),
+      fboWidth: this.lastFboWidth,
+      fboHeight: this.lastFboHeight,
+      glRenderer,
+      maxTextureSize,
+    };
+  }
+
+  finishGpuWork(): void {
+    const gl = this.gl;
+    gl.flush();
+    // 1x1 readPixels forces a true synchronous cross-process fence across Chromium's GPU command buffer & hardware/SwiftShader queue
+    if (this.accumFbo) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.accumFbo.fbo);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.syncPixelBuf);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    } else {
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.syncPixelBuf);
+    }
+  }
+
+  private pruneUnusedCaches(project: SlivieProject): void {
+    if (project.assets !== this.lastPrunedAssetsRef) {
+      this.lastPrunedAssetsRef = project.assets;
+      const validAssetIds = new Set(Object.keys(project.assets));
+      this.textureCache.pruneUnusedAssets(validAssetIds);
+      this.model3dRenderer.pruneUnusedAssets(validAssetIds);
+    }
+    if (project.objects !== this.lastPrunedObjectsRef) {
+      this.lastPrunedObjectsRef = project.objects;
+      const validObjectIds = new Set(Object.keys(project.objects));
+      this.proceduralCache.pruneUnusedObjects(validObjectIds);
+      this.videoManager.pruneUnusedObjects(validObjectIds);
+    }
   }
 
   pauseAllVideos(): void {
@@ -810,6 +876,7 @@ export class WebGL2Compositor {
       outputHeight,
     } = params;
     const gl = this.gl;
+    this.pruneUnusedCaches(project);
     const resolvedScene =
       evaluatedScene ?? evaluateProjectAtTime(project, currentTime);
 

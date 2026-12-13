@@ -5,6 +5,7 @@ import { EvaluatedCameraState } from '@renderer/engine/evaluator/TimelineEvaluat
 import {
   CompositorDrawStats,
   CompositorMediaDiagnostics,
+  CompositorResourceStats,
 } from '@renderer/engine/webgl/Compositor';
 import {
   NextApPreviewTarget,
@@ -76,6 +77,28 @@ declare global {
       };
       getAudioDiagnostics?: () => WebAudioDiagnostics;
       getMediaDiagnostics?: () => CompositorMediaDiagnostics | null;
+      getResourceDiagnostics?: () => CompositorResourceStats | null;
+      finishGpuWork?: () => void;
+      loadProjectDirect?: (params: {
+        project: unknown;
+        assetStatuses?: Record<string, unknown>;
+      }) => void;
+      benchmarkRenderFrames?: (params: {
+        frames: number;
+        previewQuality: 'full' | 'half' | 'quarter';
+        effectBypass: boolean;
+        syncGpu?: boolean;
+      }) => {
+        frames: number;
+        totalMs: number;
+        avgFrameMs: number;
+        p95FrameMs: number;
+        fps: number;
+        fboWidth: number;
+        fboHeight: number;
+        renderedWorldCount: number;
+        renderedHudCount: number;
+      } | null;
       importMediaPaths?: (paths: string[]) => Promise<string[]>;
       importScriptPaths?: (paths: string[]) => Promise<string[]>;
       exportPresetJsonToPath?: (params: {

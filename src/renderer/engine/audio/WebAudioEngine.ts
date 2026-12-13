@@ -140,6 +140,19 @@ export class WebAudioEngine {
     assetStatuses: Record<string, AssetAvailabilityInfo>,
     onDurationResolved?: (assetId: string, duration: number) => void,
   ): void {
+    // Release decoded AudioBuffers for audio assets removed from the current project
+    const validAudioIds = new Set<string>();
+    for (const asset of Object.values(project.assets)) {
+      if (asset.kind === 'audio') {
+        validAudioIds.add(asset.id);
+      }
+    }
+    for (const cachedId of Array.from(this.cache.keys())) {
+      if (!validAudioIds.has(cachedId)) {
+        this.cache.delete(cachedId);
+      }
+    }
+
     for (const asset of Object.values(project.assets)) {
       if (asset.kind !== 'audio') continue;
       const status = assetStatuses[asset.id];

@@ -175,6 +175,19 @@ export const ViewportPane: React.FC = () => {
   }, [selectedClipIds, project.clips, evaluatedScene.objects]);
 
   const [stageSize, setStageSize] = useState({ width: 800, height: 500 });
+  const lastFittedRef = useRef<{
+    width: number;
+    height: number;
+    fitTrigger: number;
+    mode: string;
+    detached: boolean;
+  }>({
+    width: 0,
+    height: 0,
+    fitTrigger: -1,
+    mode: '',
+    detached: false,
+  });
   const [asyncTexTick, setAsyncTexTick] = useState(0);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
@@ -226,9 +239,26 @@ export const ViewportPane: React.FC = () => {
     return () => ro.disconnect();
   }, [showCameraView]);
 
-  // Fit canvas to viewport on mount, mode change, and fitTrigger
+  // Fit canvas to viewport on mount, mode change, explicit fitTrigger, or significant window/pane resize
   useEffect(() => {
     if (!showCameraView) return;
+    if (usableW <= 100 || usableH <= 80) return;
+    const prev = lastFittedRef.current;
+    const sizeDelta =
+      Math.abs(usableW - prev.width) + Math.abs(usableH - prev.height);
+    const triggerChanged = fitTrigger !== prev.fitTrigger;
+    const modeChanged =
+      viewportMode !== prev.mode || isFreeWindowDetached !== prev.detached;
+    if (prev.width > 0 && sizeDelta < 16 && !triggerChanged && !modeChanged) {
+      return;
+    }
+    lastFittedRef.current = {
+      width: usableW,
+      height: usableH,
+      fitTrigger,
+      mode: viewportMode,
+      detached: isFreeWindowDetached,
+    };
     const pad = 40;
     const availW = Math.max(120, usableW - pad);
     const availH = Math.max(120, usableH - pad);
@@ -243,7 +273,7 @@ export const ViewportPane: React.FC = () => {
       panY: 0,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fitTrigger, usableW > 100, viewportMode, isFreeWindowDetached]);
+  }, [fitTrigger, usableW, usableH, viewportMode, isFreeWindowDetached]);
 
   // Always expose evaluation, audio, viewport diagnostics & import helpers on test hooks
   useEffect(() => {
@@ -277,6 +307,106 @@ export const ViewportPane: React.FC = () => {
       getAudioDiagnostics: () => sharedWebAudioEngine.getDiagnostics(),
       getMediaDiagnostics: () =>
         compositorRef.current ? compositorRef.current.getMediaDiagnostics() : null,
+      getResourceDiagnostics: () =>
+        compositorRef.current ? compositorRef.current.getResourceStats() : null,
+      finishGpuWork: () => {
+        compositorRef.current?.finishGpuWork();
+      },
+      loadProjectDirect: ({ project: proj, assetStatuses: statuses }) => {
+        useProjectStore.getState().loadProjectFromDisk({
+          project: proj as typeof project,
+          filePath: null,
+          format: 'unsaved',
+          assetStatuses: (statuses ?? {}) as typeof assetStatuses,
+          isDirty: false,
+        });
+        useUIStore.getState().setCurrentTime(0);
+        useUIStore.getState().setIsPlaying(false);
+        const firstId = Object.keys((proj as typeof project).objects)[0];
+        useUIStore.getState().selectObjects(firstId ? [firstId] : []);
+        useUIStore.getState().requestViewportFit();
+      },
+      benchmarkRenderFrames: ({
+        frames,
+        previewQuality: q,
+        effectBypass: bypass,
+        syncGpu = true,
+      }) => {
+        const comp = compositorRef.current;
+        if (!comp) return null;
+        const pState = useProjectStore.getState();
+        const proj = pState.project;
+        const statuses = pState.assetStatuses;
+        const duration = Math.max(0.5, proj.settings.duration);
+
+        // Warmup 2 frames so shaders & FBO allocations are settled before measurement
+        for (let w = 0; w < 2; w++) {
+          const wt = (w * 0.05) % duration;
+          const snap = evaluateProjectAtState(proj, {
+            currentTime: wt,
+            playbackMode: 'continuous',
+            status: 'playing',
+            waitingApId: null,
+            apWaitElapsed: 0,
+            releaseTransition: null,
+          });
+          comp.renderFrame({
+            project: proj,
+            evaluatedScene: snap,
+            assetStatuses: statuses,
+            currentTime: wt,
+            isPlaying: false,
+            previewQuality: q,
+            effectBypass: bypass,
+            renderHud: true,
+          });
+          if (syncGpu) comp.finishGpuWork();
+        }
+
+        const frameTimes: number[] = [];
+        const tStart = performance.now();
+        for (let i = 0; i < frames; i++) {
+          const t = ((i + 1) / Math.max(1, frames)) * Math.min(duration, 4.0);
+          const f0 = performance.now();
+          const snap = evaluateProjectAtState(proj, {
+            currentTime: t,
+            playbackMode: 'continuous',
+            status: 'playing',
+            waitingApId: null,
+            apWaitElapsed: 0,
+            releaseTransition: null,
+          });
+          comp.renderFrame({
+            project: proj,
+            evaluatedScene: snap,
+            assetStatuses: statuses,
+            currentTime: t,
+            isPlaying: false,
+            previewQuality: q,
+            effectBypass: bypass,
+            renderHud: true,
+          });
+          if (syncGpu) comp.finishGpuWork();
+          frameTimes.push(performance.now() - f0);
+        }
+        const totalMs = Math.max(0.1, performance.now() - tStart);
+        const sorted = [...frameTimes].sort((a, b) => a - b);
+        const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] ?? 0;
+        const avg = frameTimes.reduce((s, v) => s + v, 0) / Math.max(1, frameTimes.length);
+        const res = comp.getInternalResolution();
+        const stats = comp.getLastDrawStats();
+        return {
+          frames,
+          totalMs: Math.round(totalMs * 100) / 100,
+          avgFrameMs: Math.round(avg * 100) / 100,
+          p95FrameMs: Math.round(p95 * 100) / 100,
+          fps: Math.round((1000 / Math.max(0.01, avg)) * 10) / 10,
+          fboWidth: res.width,
+          fboHeight: res.height,
+          renderedWorldCount: stats.worldRenderedIds.length,
+          renderedHudCount: stats.hudRenderedIds.length,
+        };
+      },
       getPresentationDiagnostics: () => {
         const ps = usePresentationStore.getState();
         const proj = useProjectStore.getState().project;
@@ -1035,10 +1165,10 @@ export const ViewportPane: React.FC = () => {
         {(viewportMode === 'dual' || activeCamEval.transition) && (
           <div
             className="slv-pane-header"
-            style={{ height: 29, padding: '0 8px', gap: 6 }}
+            style={{ minHeight: 29, padding: '3px 8px', rowGap: 3, columnGap: 6 }}
             data-testid="cameraview-header"
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
               <Video size={13} color="var(--accent)" />
               <span className="slv-pane-title">
                 Camera View · {activeCamEval.resolvedCamera.name}

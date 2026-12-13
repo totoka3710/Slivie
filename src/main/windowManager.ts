@@ -20,7 +20,7 @@ const PANE_TITLES: Record<DetachablePaneId, string> = {
 const PANE_SIZES: Record<DetachablePaneId, { width: number; height: number }> = {
   left: { width: 340, height: 680 },
   inspector: { width: 380, height: 740 },
-  timeline: { width: 960, height: 340 },
+  timeline: { width: 1080, height: 360 },
   'viewport-free': { width: 920, height: 600 },
 };
 

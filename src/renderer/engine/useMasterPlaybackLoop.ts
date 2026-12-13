@@ -106,9 +106,11 @@ export function useMasterPlaybackLoop(isMainWindow: boolean): void {
     let timerOnlyAccum = 0;
     let rafId = 0;
 
-    const tick = (now: number): void => {
-      const dt = Math.min(0.1, Math.max(0, (now - lastTs) / 1000));
-      lastTs = now;
+    const tick = (): void => {
+      // Measure true wall-clock elapsed ms via performance.now() (immune to stale BeginMainFrame VSync timestamps under heavy CPU/software rendering)
+      const nowMs = performance.now();
+      const dt = Math.min(4.0, Math.max(0, (nowMs - lastTs) / 1000));
+      lastTs = nowMs;
 
       const presState = usePresentationStore.getState();
       if (!presState.active) return;
@@ -154,9 +156,11 @@ export function useMasterPlaybackLoop(isMainWindow: boolean): void {
     let lastTs = performance.now();
     let rafId = 0;
 
-    const tick = (now: number): void => {
-      const dt = Math.min(0.1, Math.max(0, (now - lastTs) / 1000));
-      lastTs = now;
+    const tick = (): void => {
+      // Measure true wall-clock elapsed ms via performance.now() (immune to stale BeginMainFrame VSync timestamps under heavy CPU/software rendering)
+      const nowMs = performance.now();
+      const dt = Math.min(4.0, Math.max(0, (nowMs - lastTs) / 1000));
+      lastTs = nowMs;
 
       if (usePresentationStore.getState().active) return;
 

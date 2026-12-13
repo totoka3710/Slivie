@@ -39,7 +39,16 @@ export const PaneHeader: React.FC<PaneHeaderProps> = ({
   return (
     <div className="slv-pane-header">
       <span className="slv-pane-title">{title}</span>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 3,
+          flexWrap: 'wrap',
+          justifyContent: 'flex-end',
+          maxWidth: '100%',
+        }}
+      >
         {extraActions}
         {isFloatingWindow ? (
           <button

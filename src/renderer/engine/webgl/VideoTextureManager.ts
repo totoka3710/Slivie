@@ -424,6 +424,22 @@ export class VideoTextureManager {
     return false;
   }
 
+  pruneUnusedObjects(validObjectIds: Set<string>): number {
+    let freed = 0;
+    for (const [objId, entry] of Array.from(this.entries.entries())) {
+      if (!validObjectIds.has(objId)) {
+        entry.cleanup();
+        this.entries.delete(objId);
+        freed++;
+      }
+    }
+    return freed;
+  }
+
+  getCacheCount(): number {
+    return this.entries.size;
+  }
+
   dispose(): void {
     for (const [, entry] of this.entries) {
       entry.cleanup();

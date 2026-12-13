@@ -205,9 +205,34 @@ export class WebGLTextureCache {
     img.onload = () => {
       const current = this.entries.get(asset.id);
       if (!current || current !== entry) return;
+      const maxTexSize =
+        (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number | null) || 4096;
+      const srcW = img.naturalWidth || img.width;
+      const srcH = img.naturalHeight || img.height;
+      let uploadSource: TexImageSource = img;
+      if (srcW > maxTexSize || srcH > maxTexSize) {
+        const scale = Math.min(maxTexSize / srcW, maxTexSize / srcH);
+        const targetW = Math.max(1, Math.floor(srcW * scale));
+        const targetH = Math.max(1, Math.floor(srcH * scale));
+        const downCanvas = document.createElement('canvas');
+        downCanvas.width = targetW;
+        downCanvas.height = targetH;
+        const ctx2d = downCanvas.getContext('2d');
+        if (ctx2d) {
+          ctx2d.drawImage(img, 0, 0, targetW, targetH);
+          uploadSource = downCanvas;
+        }
+      }
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        uploadSource,
+      );
       entry.ready = true;
       this.onAsyncLoad();
     };
@@ -224,6 +249,22 @@ export class WebGLTextureCache {
       if (!entry.ready) return true;
     }
     return false;
+  }
+
+  pruneUnusedAssets(validAssetIds: Set<string>): number {
+    let freed = 0;
+    for (const [assetId, entry] of Array.from(this.entries.entries())) {
+      if (!validAssetIds.has(assetId)) {
+        this.gl.deleteTexture(entry.texture);
+        this.entries.delete(assetId);
+        freed++;
+      }
+    }
+    return freed;
+  }
+
+  getCacheCount(): number {
+    return this.entries.size;
   }
 
   dispose(): void {

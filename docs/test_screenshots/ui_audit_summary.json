@@ -1,0 +1,174 @@
+{
+  "generatedAt": "2026-12-13T11:20:15.031Z",
+  "screenshotCount": 21,
+  "reports": [
+    {
+      "label": "1280x720 Dark Default 5-Pane",
+      "innerWidth": 1280,
+      "innerHeight": 720,
+      "theme": "dark",
+      "checkedControls": 104,
+      "violations": []
+    },
+    {
+      "label": "1280x720 Light Default 5-Pane",
+      "innerWidth": 1280,
+      "innerHeight": 720,
+      "theme": "light",
+      "checkedControls": 104,
+      "violations": []
+    },
+    {
+      "label": "1280x720 Light Dual View",
+      "innerWidth": 1280,
+      "innerHeight": 720,
+      "theme": "light",
+      "checkedControls": 112,
+      "violations": []
+    },
+    {
+      "label": "1280x720 Dark Dual View",
+      "innerWidth": 1280,
+      "innerHeight": 720,
+      "theme": "dark",
+      "checkedControls": 112,
+      "violations": []
+    },
+    {
+      "label": "1280x720 Dark Panes Collapsed",
+      "innerWidth": 1280,
+      "innerHeight": 720,
+      "theme": "dark",
+      "checkedControls": 38,
+      "violations": []
+    },
+    {
+      "label": "1280x720 Dark Floating Detached (Main Window)",
+      "innerWidth": 1280,
+      "innerHeight": 720,
+      "theme": "dark",
+      "checkedControls": 54,
+      "violations": []
+    },
+    {
+      "label": "1280x720 Floating Inspector Window",
+      "innerWidth": 364,
+      "innerHeight": 701,
+      "theme": "dark",
+      "checkedControls": 10,
+      "violations": []
+    },
+    {
+      "label": "1280x720 Floating Timeline Window",
+      "innerWidth": 1064,
+      "innerHeight": 321,
+      "theme": "dark",
+      "checkedControls": 43,
+      "violations": []
+    },
+    {
+      "label": "1920x1080 Dark Default 5-Pane",
+      "innerWidth": 1920,
+      "innerHeight": 1080,
+      "theme": "dark",
+      "checkedControls": 108,
+      "violations": []
+    },
+    {
+      "label": "1920x1080 Light Default 5-Pane",
+      "innerWidth": 1920,
+      "innerHeight": 1080,
+      "theme": "light",
+      "checkedControls": 108,
+      "violations": []
+    },
+    {
+      "label": "1920x1080 Light Dual View",
+      "innerWidth": 1920,
+      "innerHeight": 1080,
+      "theme": "light",
+      "checkedControls": 116,
+      "violations": []
+    },
+    {
+      "label": "1920x1080 Dark Dual View",
+      "innerWidth": 1920,
+      "innerHeight": 1080,
+      "theme": "dark",
+      "checkedControls": 116,
+      "violations": []
+    },
+    {
+      "label": "1920x1080 Dark Panes Collapsed",
+      "innerWidth": 1920,
+      "innerHeight": 1080,
+      "theme": "dark",
+      "checkedControls": 38,
+      "violations": []
+    },
+    {
+      "label": "1920x1080 Dark Floating Detached (Main Window)",
+      "innerWidth": 1920,
+      "innerHeight": 1080,
+      "theme": "dark",
+      "checkedControls": 54,
+      "violations": []
+    },
+    {
+      "label": "2560x1440 Dark Default 5-Pane",
+      "innerWidth": 2560,
+      "innerHeight": 1440,
+      "theme": "dark",
+      "checkedControls": 117,
+      "violations": []
+    },
+    {
+      "label": "2560x1440 Light Default 5-Pane",
+      "innerWidth": 2560,
+      "innerHeight": 1440,
+      "theme": "light",
+      "checkedControls": 117,
+      "violations": []
+    },
+    {
+      "label": "2560x1440 Light Dual View",
+      "innerWidth": 2560,
+      "innerHeight": 1440,
+      "theme": "light",
+      "checkedControls": 125,
+      "violations": []
+    },
+    {
+      "label": "2560x1440 Dark Dual View",
+      "innerWidth": 2560,
+      "innerHeight": 1440,
+      "theme": "dark",
+      "checkedControls": 125,
+      "violations": []
+    },
+    {
+      "label": "2560x1440 Dark Panes Collapsed",
+      "innerWidth": 2560,
+      "innerHeight": 1440,
+      "theme": "dark",
+      "checkedControls": 38,
+      "violations": []
+    },
+    {
+      "label": "2560x1440 Dark Floating Detached (Main Window)",
+      "innerWidth": 2560,
+      "innerHeight": 1440,
+      "theme": "dark",
+      "checkedControls": 54,
+      "violations": []
+    },
+    {
+      "label": "1280x720 Dark Export Modal",
+      "innerWidth": 1280,
+      "innerHeight": 720,
+      "theme": "dark",
+      "checkedControls": 13,
+      "violations": []
+    }
+  ]
+}

@@ -342,6 +342,38 @@ export class ProceduralTextureCache {
     return false;
   }
 
+  pruneUnusedObjects(validObjectIds: Set<string>): number {
+    let freed = 0;
+    const gl = this.gl;
+    for (const [objId, entry] of Array.from(this.maskEntries.entries())) {
+      if (!validObjectIds.has(objId)) {
+        gl.deleteTexture(entry.texture);
+        this.maskEntries.delete(objId);
+        freed++;
+      }
+    }
+    for (const [objId, entry] of Array.from(this.overlayEntries.entries())) {
+      if (!validObjectIds.has(objId)) {
+        gl.deleteTexture(entry.texture);
+        this.overlayEntries.delete(objId);
+        freed++;
+      }
+    }
+    return freed;
+  }
+
+  getCacheCounts(): {
+    maskTextures: number;
+    overlayTextures: number;
+    mathSvgImages: number;
+  } {
+    return {
+      maskTextures: this.maskEntries.size,
+      overlayTextures: this.overlayEntries.size,
+      mathSvgImages: this.mathSvgImages.size,
+    };
+  }
+
   dispose(): void {
     const gl = this.gl;
     for (const [, entry] of this.maskEntries) {
